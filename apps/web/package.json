@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "^6.1.1",
-    "@auth/prisma-adapter": "^2.11.2",
+    "@auth/prisma-adapter": "^2.11.3",
     "@codemirror/autocomplete": "^6.20.2",
     "@codemirror/commands": "^6.10.3",
     "@codemirror/language": "^6.12.3",
@@ -37,8 +37,8 @@
     "dayjs": "^1.11.20",
     "ioredis": "^5.10.1",
     "katex": "^0.16.46",
-    "next": "^16.2.6",
-    "next-auth": "^4.24.11",
+    "next": "^16.4.6",
+    "next-auth": "^4.24.15",
     "prisma": "^7.8.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
@@ -48,8 +48,8 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "superjson": "^2.2.6",
-    "trpc-to-openapi": "^3.2.0",
-    "zod": "^4.3.6"
+    "trpc-to-openapi": "^3.8.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.2",

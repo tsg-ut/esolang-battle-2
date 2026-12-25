@@ -16,3 +16,8 @@ allowBuilds:
   protobufjs: true
   sharp: true
   ssh2: true
+# 親パッケージが脆弱なバージョンに固定している依存のみ、同じメジャー内で上書きする
+overrides:
+  '@ant-design/pro-layout>path-to-regexp': ^8.4.0
+  '@prisma/config>effect': ^3.22.1
+  'prisma>mysql2': ^3.24.7
