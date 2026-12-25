@@ -43,6 +43,17 @@ export const submissionFilterSchema = z.object({
   offset: z.number().optional(),
 });
 
+/**
+ * REST API (GET /submissions) 用のフィルタ。
+ * クエリパラメータで表せるように、画面用の submissionFilterSchema と違って単一の値だけを受け付ける
+ */
+export const restSubmissionFilterSchema = submissionFilterSchema.extend({
+  userName: z.string().optional(),
+  problemId: z.number().optional(),
+  languageId: z.number().optional(),
+  status: z.string().optional(),
+});
+
 export const MAX_CODE_SIZE = 1 * 1024 * 1024; // 1MB
 
 export const AVATAR_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
