@@ -4,6 +4,7 @@ import 'dotenv/config';
 import { getExecutionSlotKey } from '@esolang-battle/common';
 
 import { syncBoardWithSubmissions } from './jobs/board';
+import { startRequeueTimer } from './jobs/requeue';
 import { markSubmissionAsInternalError, processSubmission } from './jobs/submission';
 import { TestJobData, processTest } from './jobs/test';
 import { cleanupOldContainers } from './lib/docker';
@@ -19,6 +20,7 @@ type SubmissionJobData = {
 
 type BoardUpdateJobData = {
   boardId: number;
+  recalculate?: boolean;
 };
 
 function releaseSubmissionSlot(job: Job<SubmissionJobData>) {
@@ -62,7 +64,9 @@ async function main() {
     'board-update',
     async (job: Job<BoardUpdateJobData>) => {
       console.log(`Syncing board ${job.data.boardId}...`);
-      await syncBoardWithSubmissions(job.data.boardId);
+      await syncBoardWithSubmissions(job.data.boardId, {
+        recalculate: job.data.recalculate,
+      });
     },
     { connection, concurrency: 1 }
   );
@@ -101,6 +105,8 @@ async function main() {
   boardUpdateWorker.on('failed', (job, err) => {
     console.error(`Board update job ${job?.id} failed with ${err.message}`);
   });
+
+  startRequeueTimer();
 
   console.log('Worker started (submission, test, board-update)...');
 }
