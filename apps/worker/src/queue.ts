@@ -9,3 +9,8 @@ export const boardUpdateQueue = new Queue('board-update', {
   connection,
   defaultJobOptions: DEFAULT_JOB_OPTIONS,
 });
+
+export const submissionQueue = new Queue('submission', {
+  connection,
+  defaultJobOptions: DEFAULT_JOB_OPTIONS,
+});

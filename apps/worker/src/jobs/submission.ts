@@ -1,6 +1,11 @@
 import { UnrecoverableError } from 'bullmq';
 
-import { CaseCheckerInput, CaseCheckerOutput, ScoreAggregatorInput } from '@esolang-battle/common';
+import {
+  CaseCheckerInput,
+  CaseCheckerOutput,
+  ScoreAggregatorInput,
+  isInContestTime,
+} from '@esolang-battle/common';
 import { prisma } from '@esolang-battle/db';
 
 import { runBuiltinAggregator, runBuiltinChecker } from '../lib/builtin-judge';
@@ -226,6 +231,7 @@ export async function processSubmission(submissionId: number) {
   }
 
   // 最終結果の保存
+  const reflected = await isReflectedOnBoard(submission, problem.contest);
   await prisma.submission.update({
     where: { id: submission.id },
     data: {
@@ -236,7 +242,7 @@ export async function processSubmission(submissionId: number) {
   });
 
   // 4. ボード更新ジョブをキューに積む
-  await requestBoardSync(problem.contestId);
+  await requestBoardSync(problem.contestId, reflected);
 }
 
 /**
@@ -246,9 +252,12 @@ export async function processSubmission(submissionId: number) {
 export async function markSubmissionAsInternalError(submissionId: number) {
   const submission = await prisma.submission.findUnique({
     where: { id: submissionId },
-    select: { problem: { select: { contestId: true } } },
+    select: { id: true, submittedAt: true, problem: { select: { contest: true } } },
   });
   if (!submission) return;
+
+  const { contest } = submission.problem;
+  const reflected = await isReflectedOnBoard(submission, contest);
 
   // 判定結果の保存後に失敗した場合は、その結果を残す
   await prisma.submission.updateMany({
@@ -260,12 +269,30 @@ export async function markSubmissionAsInternalError(submissionId: number) {
     },
   });
 
-  await requestBoardSync(submission.problem.contestId);
+  await requestBoardSync(contest.id, reflected);
 }
 
-async function requestBoardSync(contestId: number) {
+/**
+ * 提出が盤面に反映済みか。反映済みの提出の結果を変えたときは、盤面を最初から計算し直す必要がある。
+ *
+ * 初回の判定では、盤面は判定中 (WJ) の提出より先に進まないため false になる。
+ * そのため、結果を保存する前に呼ぶ
+ */
+async function isReflectedOnBoard(
+  submission: { id: number; submittedAt: Date },
+  contest: { id: number; startAt: Date; endAt: Date }
+) {
+  if (!isInContestTime(contest, submission.submittedAt)) return false;
+  const board = await prisma.board.findUnique({
+    where: { contestId: contest.id },
+    select: { lastProcessedSubmissionId: true },
+  });
+  return (board?.lastProcessedSubmissionId ?? 0) >= submission.id;
+}
+
+async function requestBoardSync(contestId: number, recalculate: boolean) {
   const board = await prisma.board.findUnique({ where: { contestId }, select: { id: true } });
   if (board) {
-    await boardUpdateQueue.add('sync', { boardId: board.id });
+    await boardUpdateQueue.add('sync', { boardId: board.id, recalculate });
   }
 }

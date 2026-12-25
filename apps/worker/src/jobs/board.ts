@@ -13,8 +13,14 @@ const BOARD_SYNC_TRANSACTION_OPTIONS = { timeout: 60_000 };
  * ボードの未処理の提出を順次反映する (Sequential Sync)
  *
  * ジャッジ完了順ではなく、提出ID順（提出時刻順）に盤面を更新するためのコアロジックです。
+ *
+ * recalculate を指定すると、反映済みの提出も含めて最初から計算し直す (再判定で結果が変わったとき用)。
+ * 1 つのトランザクションで行うため、計算途中の盤面は表示されない
  */
-export async function syncBoardWithSubmissions(boardId: number) {
+export async function syncBoardWithSubmissions(
+  boardId: number,
+  { recalculate = false }: { recalculate?: boolean } = {}
+) {
   return await prisma.$transaction(async (tx) => {
     // 複数のワーカーが同じ盤面を同時に更新し、古い状態で上書きするのを防ぐ
     await tx.$queryRaw`SELECT id FROM "Board" WHERE id = ${boardId} FOR UPDATE`;
@@ -26,7 +32,30 @@ export async function syncBoardWithSubmissions(boardId: number) {
 
     if (!board || !board.contest) throw new Error(`Board not found or contest missing: ${boardId}`);
 
-    const lastId = board.lastProcessedSubmissionId ?? 0;
+    const engine = getBoardEngine(board.type);
+    const config = board.config as any;
+    let currentState = board.state as BoardState;
+    let lastId = board.lastProcessedSubmissionId ?? 0;
+
+    if (recalculate) {
+      // 反映済みの提出がまだ再判定中なら、ここで計算し直すと盤面がその提出まで巻き戻る。
+      // 最後に終わった再判定のジョブがまとめて計算し直すので、今回は通常の同期だけを行う
+      const rejudging = await tx.submission.count({
+        where: {
+          id: { lte: lastId },
+          status: 'WJ',
+          problem: { contestId: board.contestId },
+          submittedAt: { gte: board.contest.startAt, lte: board.contest.endAt },
+        },
+      });
+      if (rejudging > 0) {
+        recalculate = false;
+      } else {
+        currentState = engine.createInitialState(config);
+        lastId = 0;
+      }
+    }
+
     const scoreOrder = board.contest.scoreOrder;
 
     // 未処理の提出（WJ以外も含めて全て）を古い順に取得
@@ -36,6 +65,7 @@ export async function syncBoardWithSubmissions(boardId: number) {
         problem: { contestId: board.contestId },
       },
       orderBy: { id: 'asc' },
+      omit: { code: true },
       include: {
         user: {
           include: {
@@ -47,11 +77,8 @@ export async function syncBoardWithSubmissions(boardId: number) {
       },
     });
 
-    if (nextSubmissions.length === 0) return;
+    if (nextSubmissions.length === 0 && !recalculate) return;
 
-    const engine = getBoardEngine(board.type);
-    const config = board.config as any;
-    let currentState = board.state as BoardState;
     let lastProcessedId = lastId;
 
     for (const sub of nextSubmissions) {
@@ -96,7 +123,7 @@ export async function syncBoardWithSubmissions(boardId: number) {
     }
 
     // 実際に進展があった場合のみDBを更新
-    if (lastProcessedId !== lastId) {
+    if (recalculate || lastProcessedId !== lastId) {
       await tx.board.update({
         where: { id: boardId },
         data: {
