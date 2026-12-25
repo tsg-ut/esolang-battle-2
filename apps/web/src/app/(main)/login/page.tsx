@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 
 import { useSession } from 'next-auth/react';
 import { signIn } from 'next-auth/react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 import { SlackIcon } from '@/components/icons/SlackIcon';
 import { LoginForm } from '@/components/user/LoginForm';
@@ -15,6 +15,16 @@ import { Alert, Button, Card, Divider, Tabs, Typography } from 'antd';
 const { Title } = Typography;
 
 export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginContent />
+    </Suspense>
+  );
+}
+
+function LoginContent() {
+  const searchParams = useSearchParams();
+  const oauthError = searchParams.get('error');
   const router = useRouter();
   const { data: session, status } = useSession();
   const [authMessage, setAuthMessage] = useState<{
@@ -22,12 +32,24 @@ export default function LoginPage() {
     text: string;
   } | null>(null);
 
+  // このページを未ログインで開いたか
+  const openedLoggedOut = useRef(false);
+
   // 既にログイン済みの場合はプロフィールへ飛ばす
   useEffect(() => {
+    if (status === 'unauthenticated') openedLoggedOut.current = true;
     if (status === 'authenticated' && session?.user?.id) {
-      router.push(`/user/${session.user.id}`);
+      if (!oauthError) {
+        router.push(`/user/${session.user.id}`);
+      } else if (openedLoggedOut.current) {
+        // Slack でのログインに失敗し、パスワードでログインした場合。続けて連携できるように設定画面を開く
+        router.push('/user/settings');
+      } else {
+        // ログイン中の連携に失敗しても next-auth はこのページに戻すため、設定画面で通知する
+        router.push(`/user/settings?error=${encodeURIComponent(oauthError)}`);
+      }
     }
-  }, [status, session, router]);
+  }, [status, session, router, oauthError]);
 
   const handleSuccess = (message: string) => {
     setAuthMessage({ type: 'success', text: message });
@@ -56,6 +78,19 @@ export default function LoginPage() {
         <Title level={2} className="mb-8 text-center">
           ログイン / 新規登録
         </Title>
+
+        {oauthError && !authMessage && (
+          <Alert
+            message={
+              oauthError === 'OAuthAccountNotLinked'
+                ? 'このメールアドレスのアカウントは既にあります。パスワードでログインしてから、ユーザー設定で Slack を連携してください。'
+                : 'Slack でのログインに失敗しました。もう一度お試しください。'
+            }
+            type="error"
+            showIcon
+            className="mb-6"
+          />
+        )}
 
         {authMessage && (
           <Alert

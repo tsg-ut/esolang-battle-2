@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 
-import { signOut, useSession } from 'next-auth/react';
-import { useRouter } from 'next/navigation';
+import { signIn, signOut, useSession } from 'next-auth/react';
+import { useRouter, useSearchParams } from 'next/navigation';
 
 import { trpc } from '@/utils/trpc';
 import {
@@ -16,6 +16,7 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import {
+  Alert,
   App as AntApp,
   Avatar,
   Button,
@@ -36,7 +37,16 @@ import { AVATAR_MIME_TYPES, MAX_AVATAR_FILE_SIZE } from '@esolang-battle/common'
 const { Title, Text } = Typography;
 
 export default function UserSettingsPage() {
+  return (
+    <Suspense>
+      <UserSettingsContent />
+    </Suspense>
+  );
+}
+
+function UserSettingsContent() {
   const router = useRouter();
+  const linkError = useSearchParams().get('error');
   const {
     data: session,
     status,
@@ -78,6 +88,8 @@ export default function UserSettingsPage() {
     watchedName !== undefined &&
     ((watchedName || '') !== (fullUser.name || '') ||
       (previewImage || null) !== (fullUser.image || null));
+
+  const isSlackLinked = fullUser?.accounts.some((acc) => acc.provider === 'slack');
 
   const isPreviewBase64 = previewImage?.startsWith('data:image/');
 
@@ -228,6 +240,18 @@ export default function UserSettingsPage() {
           {/* セキュリティ・ログイン方法の設定 */}
           <Card className="shadow-sm" title="ログイン方法とセキュリティ">
             <div className="space-y-6">
+              {linkError && !isSlackLinked && (
+                <Alert
+                  message={
+                    linkError === 'OAuthAccountNotLinked'
+                      ? 'この Slack アカウントは、別のユーザーに連携されています。'
+                      : 'Slack の連携に失敗しました。もう一度お試しください。'
+                  }
+                  type="error"
+                  showIcon
+                />
+              )}
+
               <div>
                 <Text strong className="mb-2 block">
                   連携済みのログイン方法
@@ -250,6 +274,25 @@ export default function UserSettingsPage() {
                   ))}
                 </div>
               </div>
+
+              {!isSlackLinked && (
+                <div className="flex items-center justify-between">
+                  <div>
+                    <Text strong className="block">
+                      Slack
+                    </Text>
+                    <Text type="secondary" className="text-sm">
+                      連携すると、Slack でもこのアカウントにログインできます
+                    </Text>
+                  </div>
+                  <Button
+                    icon={<SlackOutlined />}
+                    onClick={() => signIn('slack', { callbackUrl: '/user/settings' })}
+                  >
+                    Slack を連携
+                  </Button>
+                </div>
+              )}
 
               <Divider className="my-4" />
 
