@@ -13,29 +13,49 @@ const prisma = new PrismaClient({
   log: process.env.NODE_ENV === 'development' ? ['query', 'error', 'warn'] : ['error'],
 });
 
+// 以前の .env.example に載っていた値。公開されているため使わせない
+const PUBLISHED_ADMIN_PASSWORD = 'admin-password';
+
+/**
+ * 管理者が 1 人もいないときだけ、環境変数の値で最初の管理者を作成する
+ */
+async function ensureInitialAdmin() {
+  const adminCount = await prisma.user.count({ where: { isAdmin: true } });
+  if (adminCount > 0) {
+    console.log('Admin user already exists.');
+    return;
+  }
+
+  const email = process.env.ADMIN_EMAIL;
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !password) {
+    throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD are required to create the first admin user.');
+  }
+  if (password === PUBLISHED_ADMIN_PASSWORD) {
+    throw new Error('ADMIN_PASSWORD is a published example value. Set a different password.');
+  }
+
+  // 登録は誰でもできるため、同じメールアドレスの一般ユーザーを管理者に昇格させない
+  const existing = await prisma.user.findUnique({ where: { email } });
+  if (existing) {
+    throw new Error('ADMIN_EMAIL is already used by a non-admin user. Set a different address.');
+  }
+
+  await prisma.user.create({
+    data: {
+      email,
+      name: 'Admin User',
+      password: await bcrypt.hash(password, 10),
+      isAdmin: true,
+    },
+  });
+  console.log(`Admin user created: ${email} / (using provided password)`);
+}
+
 async function main() {
   console.log('Seeding database...');
 
-  // 管理者ユーザーの作成
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
-  const adminPassword = process.env.ADMIN_PASSWORD || 'admin-password';
-
-  const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
-
-  if (!existingAdmin) {
-    const hashedPassword = await bcrypt.hash(adminPassword, 10);
-    await prisma.user.create({
-      data: {
-        email: adminEmail,
-        name: 'Admin User',
-        password: hashedPassword,
-        isAdmin: true,
-      },
-    });
-    console.log(`Admin user created: ${adminEmail} / (using provided password)`);
-  } else {
-    console.log('Admin user already exists.');
-  }
+  await ensureInitialAdmin();
 
   console.log('Seeding completed.');
 }

@@ -29,6 +29,9 @@ services:
       target: migration
     environment:
       DATABASE_URL: ${DATABASE_URL_INTERNAL}
+      # 管理者が 1 人もいないときの初期管理者の作成に使う
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy
