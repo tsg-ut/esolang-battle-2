@@ -11,9 +11,10 @@ out
 **/out
 
 # Environment variables
-.env
-.env.*
-!.env.example
+# apps/web/.env なども除外する (イメージに秘密情報を含めないため)
+**/.env
+**/.env.*
+!**/.env.example
 
 # Git
 .git
