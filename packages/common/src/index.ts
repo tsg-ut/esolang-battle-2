@@ -94,7 +94,7 @@ export const submissionSummarySchema = z.object({
   id: z.number(),
   codeLength: z.number(),
   submittedAt: z.string(),
-  status: z.enum(['AC', 'WA', 'TLE', 'RE', 'WJ']),
+  status: z.enum(['AC', 'WA', 'TLE', 'RE', 'WJ', 'IE']),
   score: z.number().nullable(),
   message: z.string().nullable(),
   languageId: z.number(),

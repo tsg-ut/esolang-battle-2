@@ -504,7 +504,7 @@ export const adminRouter = router({
         userId: z.string().optional(),
 
         submittedAt: z.coerce.date().optional(),
-        status: z.enum(['AC', 'WA', 'TLE', 'RE', 'WJ']).optional(),
+        status: z.enum(['AC', 'WA', 'TLE', 'RE', 'WJ', 'IE']).optional(),
         score: z.number().nullable().optional(),
         code: z.string().optional(),
         languageId: z.number().optional(),

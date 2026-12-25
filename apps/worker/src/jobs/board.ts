@@ -6,6 +6,9 @@ import {
 } from '@esolang-battle/common';
 import { prisma } from '@esolang-battle/db';
 
+// 他のワーカーのロック待ちと、全提出の再計算が終わるまでの余裕を持たせる (既定は 5 秒)
+const BOARD_SYNC_TRANSACTION_OPTIONS = { timeout: 60_000 };
+
 /**
  * ボードの未処理の提出を順次反映する (Sequential Sync)
  *
@@ -13,6 +16,9 @@ import { prisma } from '@esolang-battle/db';
  */
 export async function syncBoardWithSubmissions(boardId: number) {
   return await prisma.$transaction(async (tx) => {
+    // 複数のワーカーが同じ盤面を同時に更新し、古い状態で上書きするのを防ぐ
+    await tx.$queryRaw`SELECT id FROM "Board" WHERE id = ${boardId} FOR UPDATE`;
+
     const board = await tx.board.findUnique({
       where: { id: boardId },
       include: { contest: true },
@@ -64,7 +70,8 @@ export async function syncBoardWithSubmissions(boardId: number) {
         break;
       }
 
-      // AC (またはスコアがある) の場合のみ盤面を更新
+      // AC (またはスコアがある) の場合のみ盤面を更新。
+      // 基盤側の問題で判定できなかった提出 (IE) はスコアがないため、盤面を止めずに飛ばす
       if (sub.score !== null && sub.score > 0) {
         const targetCellId = engine.getTargetCellId(config, sub as unknown as BoardSubmission);
 
@@ -102,5 +109,5 @@ export async function syncBoardWithSubmissions(boardId: number) {
         `[BoardSync] Board ${boardId}: Successfully synced up to submission ${lastProcessedId}`
       );
     }
-  });
+  }, BOARD_SYNC_TRANSACTION_OPTIONS);
 }

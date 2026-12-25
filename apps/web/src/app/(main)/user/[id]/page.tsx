@@ -343,6 +343,7 @@ function UserSubmissionsList({ userId }: { userId: string }) {
           TLE: 'warning',
           RE: 'error',
           WJ: 'default',
+          IE: 'purple',
         };
         return <Tag color={colorMap[status] || 'default'}>{status}</Tag>;
       },

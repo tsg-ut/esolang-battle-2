@@ -258,4 +258,5 @@ enum ExecutionStatus {
   TLE
   RE
   WJ
+  IE /// Internal error: the judge itself failed, so the submission has no result
 }

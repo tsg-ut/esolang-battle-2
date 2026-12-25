@@ -1,3 +1,5 @@
+import { UnrecoverableError } from 'bullmq';
+
 import { CaseCheckerInput, CaseCheckerOutput, ScoreAggregatorInput } from '@esolang-battle/common';
 import { prisma } from '@esolang-battle/db';
 
@@ -29,7 +31,8 @@ export async function processSubmission(submissionId: number) {
   });
 
   const image = submission.language.dockerImageId;
-  if (!image) return;
+  // 再試行しても直らないため、すぐに失敗を確定させる
+  if (!image) throw new UnrecoverableError(`Language ${submission.languageId} has no image`);
 
   const problem = submission.problem;
   console.log(`[Judge] Processing submission ${submissionId} for problem ${problem.id}`);
@@ -233,9 +236,35 @@ export async function processSubmission(submissionId: number) {
   });
 
   // 4. ボード更新ジョブをキューに積む
-  const board = await prisma.board.findUnique({
-    where: { contestId: problem.contestId },
+  await requestBoardSync(problem.contestId);
+}
+
+/**
+ * 基盤側の問題で判定できなかった提出を IE にする。
+ * WJ のまま残すと、順序を守るために盤面の更新がその提出で止まり続ける
+ */
+export async function markSubmissionAsInternalError(submissionId: number) {
+  const submission = await prisma.submission.findUnique({
+    where: { id: submissionId },
+    select: { problem: { select: { contestId: true } } },
   });
+  if (!submission) return;
+
+  // 判定結果の保存後に失敗した場合は、その結果を残す
+  await prisma.submission.updateMany({
+    where: { id: submissionId, status: 'WJ' },
+    data: {
+      status: 'IE',
+      score: null,
+      message: 'ジャッジ側の問題で判定できませんでした。運営による再判定をお待ちください。',
+    },
+  });
+
+  await requestBoardSync(submission.problem.contestId);
+}
+
+async function requestBoardSync(contestId: number) {
+  const board = await prisma.board.findUnique({ where: { contestId }, select: { id: true } });
   if (board) {
     await boardUpdateQueue.add('sync', { boardId: board.id });
   }
