@@ -20,7 +20,8 @@ RUN turbo prune @esolang-battle/web --docker && mv out out-web
 FROM base-builder AS builder
 # ビルド時はデフォルトのインストール
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --frozen-lockfile
-RUN pnpm run build
+# next build が DB クライアントを読み込むため、接続しないダミーの URL を渡す
+RUN DATABASE_URL=postgresql://build:build@localhost:5432/build pnpm run build
 
 # --- Migration stage ---
 FROM base AS migration
