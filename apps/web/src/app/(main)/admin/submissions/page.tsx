@@ -177,6 +177,7 @@ export default function SubmissionList() {
         { text: 'TLE', value: 'TLE' },
         { text: 'RE', value: 'RE' },
         { text: 'WJ', value: 'WJ' },
+        { text: 'IE', value: 'IE' },
       ],
       onFilter: (value: any, record: any) => record.status === value,
       render: (status: string) => {
@@ -186,6 +187,7 @@ export default function SubmissionList() {
           TLE: 'warning',
           RE: 'error',
           WJ: 'default',
+          IE: 'purple',
         };
         return <Tag color={colorMap[status] || 'default'}>{status}</Tag>;
       },
@@ -342,7 +344,7 @@ export default function SubmissionList() {
             </Form.Item>
             <Form.Item label="Status" name="status" rules={[{ required: true }]}>
               <Select
-                options={['AC', 'WA', 'TLE', 'RE', 'WJ'].map((s) => ({ label: s, value: s }))}
+                options={['AC', 'WA', 'TLE', 'RE', 'WJ', 'IE'].map((s) => ({ label: s, value: s }))}
               />
             </Form.Item>
             <Form.Item label="Score" name="score">

@@ -4,7 +4,7 @@ import 'dotenv/config';
 import { getExecutionSlotKey } from '@esolang-battle/common';
 
 import { syncBoardWithSubmissions } from './jobs/board';
-import { processSubmission } from './jobs/submission';
+import { markSubmissionAsInternalError, processSubmission } from './jobs/submission';
 import { TestJobData, processTest } from './jobs/test';
 import { cleanupOldContainers } from './lib/docker';
 import { connection } from './queue';
@@ -88,6 +88,9 @@ async function main() {
     // (再試行の使い切りに加えて、UnrecoverableError や discard() の場合も含む)
     if (job?.finishedOn) {
       releaseSubmissionSlot(job);
+      markSubmissionAsInternalError(job.data.submissionId).catch((err) =>
+        console.error(`Failed to mark submission ${job.data.submissionId} as IE:`, err)
+      );
     }
   });
 

@@ -247,6 +247,7 @@ export default function SubmissionsPage() {
         { text: 'TLE', value: 'TLE' },
         { text: 'RE', value: 'RE' },
         { text: 'WJ', value: 'WJ' },
+        { text: 'IE', value: 'IE' },
       ],
       render: (status: string, record) => {
         const colorMap: any = {
@@ -255,6 +256,7 @@ export default function SubmissionsPage() {
           TLE: 'warning',
           RE: 'error',
           WJ: 'default',
+          IE: 'purple',
         };
         return (
           <>

@@ -100,6 +100,8 @@ export default function SubmissionDetailPage() {
         return 'error';
       case 'TLE':
         return 'orange';
+      case 'IE':
+        return 'purple';
       case 'WJ':
         return 'default';
       default:
@@ -117,6 +119,8 @@ export default function SubmissionDetailPage() {
         return '#f5222d';
       case 'TLE':
         return '#fa8c16';
+      case 'IE':
+        return '#722ed1';
       default:
         return '#8c8c8c';
     }
