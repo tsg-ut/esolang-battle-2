@@ -1,4 +1,4 @@
-import { listProblemsSchema, problemIdSchema } from '@esolang-battle/common';
+import { contestIdSchema, problemIdSchema } from '@esolang-battle/common';
 import { findAllProblems, findProblemById } from '@esolang-battle/db';
 
 import { ensureContestAccess } from '../function/contest';
@@ -37,10 +37,9 @@ export const problemRouter = router({
       })),
     };
   }),
-  listProblems: publicProcedure.input(listProblemsSchema).query(async ({ ctx, input }) => {
-    if (input.contestId) {
-      await ensureContestAccess(ctx.prisma, input.contestId, ctx.user);
-    }
+  // contestId を省略できると、非公開・開始前のコンテストの問題まで返してしまうため必須にする
+  listProblems: publicProcedure.input(contestIdSchema).query(async ({ ctx, input }) => {
+    await ensureContestAccess(ctx.prisma, input.contestId, ctx.user);
     const problems = await findAllProblems(ctx.prisma, input.contestId);
     return problems.map((p) => ({
       id: p.id,
