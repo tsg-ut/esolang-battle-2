@@ -53,11 +53,33 @@ const AVATAR_DATA_URL_PATTERN =
   /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 
 /**
+ * 先頭のバイト列から画像の形式を判定する。許可していない形式 (AVIF や SVG など) は null を返す
+ */
+function detectAvatarContentType(base64: string): string | null {
+  // base64 の先頭 16 文字 = 12 バイトで、許可している形式はすべて判定できる
+  let header: string;
+  try {
+    header = atob(base64.slice(0, 16));
+  } catch {
+    return null;
+  }
+  if (header.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (header.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (header.startsWith('GIF87a') || header.startsWith('GIF89a')) return 'image/gif';
+  if (header.startsWith('RIFF') && header.slice(8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+/**
  * アバターとして許可するデータURLを解析する。許可しない形式の場合は null を返す
+ *
+ * データURLに書かれた形式は利用者の申告なので信用せず、中身から判定した形式を返す
  */
 export function parseAvatarDataUrl(value: string): { contentType: string; base64: string } | null {
   const match = value.match(AVATAR_DATA_URL_PATTERN);
-  return match ? { contentType: match[1], base64: match[2] } : null;
+  if (!match) return null;
+  const contentType = detectAvatarContentType(match[2]);
+  return contentType ? { contentType, base64: match[2] } : null;
 }
 
 export const contestSummarySchema = z.object({
