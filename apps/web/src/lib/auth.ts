@@ -56,7 +56,9 @@ export const authOptions: NextAuthOptions = {
     SlackProvider({
       clientId: process.env.SLACK_CLIENT_ID || '',
       clientSecret: process.env.SLACK_CLIENT_SECRET || '',
-      allowDangerousEmailAccountLinking: true,
+      // メールアドレスの一致だけでは紐付けない。パスワード登録ではメールの所有を確認していないため、
+      // 他人のメールで先に登録しておくと、本人の Slack がそのアカウントに紐付いてしまう。
+      // 既存のアカウントには、ログインした状態で設定画面から連携する
       wellKnown: 'https://slack.com/.well-known/openid-configuration',
       authorization: {
         params: {
@@ -122,6 +124,8 @@ export const authOptions: NextAuthOptions = {
 
       if (dbUser) {
         return {
+          // next-auth はログイン中のアカウント連携で、sub から現在のユーザーを特定する
+          sub: dbUser.id,
           id: dbUser.id,
           name: dbUser.name,
           email: dbUser.email,
@@ -136,6 +140,7 @@ export const authOptions: NextAuthOptions = {
       }
 
       return {
+        sub: userId,
         id: userId,
         name: token.name,
         email: token.email,
