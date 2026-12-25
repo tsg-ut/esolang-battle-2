@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   MAX_CODE_SIZE,
   isInContestTime,
+  restSubmissionFilterSchema,
   submissionFilterSchema,
   submissionIdSchema,
   submissionSummarySchema,
@@ -23,10 +24,80 @@ import { ensureContestAccess } from '../function/contest';
 import { acquireExecutionSlot, releaseExecutionSlot } from '../function/executionSlot';
 import { getSubmittableLanguageIdsForTeam } from '../function/getSubmittableLanguages';
 import { submissionQueue, testQueue, testQueueEvents } from '../queue';
-import { protectedProcedure, publicProcedure, router } from '../trpc';
+import { Context, protectedProcedure, publicProcedure, router } from '../trpc';
+
+const submissionListSchema = z.object({
+  items: z.array(submissionSummarySchema),
+  total: z.number(),
+});
+
+/** 閲覧できる範囲に絞って提出の一覧を返す (画面用と REST API 用で共通) */
+async function listSubmissions(
+  ctx: Context & { user: NonNullable<Context['user']> },
+  input: z.infer<typeof submissionFilterSchema>
+) {
+  const contestId = input?.contestId;
+
+  // 1. アクセス制限の適用
+  if (contestId) {
+    await ensureContestAccess(ctx.prisma, contestId, ctx.user);
+  } else if (!ctx.user.isAdmin) {
+    // コンテストIDがない場合、一般ユーザーは自分の提出のみに制限
+    input = { ...input, userId: ctx.user.id };
+  }
+
+  // 2. フィルタの構築
+  const filter = { ...input };
+
+  if (contestId) {
+    const contest = await ctx.prisma.contest.findUnique({
+      where: { id: contestId },
+    });
+    const isOver = contest ? new Date() > new Date(contest.endAt) : false;
+    const isAdmin = !!ctx.user.isAdmin;
+
+    if (!isAdmin && !isOver) {
+      // コンテスト中は自チームの提出のみ表示
+      const myTeam = ctx.user.teams.find((t: any) => t.contestId === contestId);
+      const myTeamId = myTeam?.id;
+
+      if (filter.teamId) {
+        if (filter.teamId !== myTeamId) {
+          filter.teamId = myTeamId ?? -1;
+        }
+      } else if (filter.userId) {
+        if (filter.userId !== ctx.user.id) {
+          filter.userId = ctx.user.id;
+        }
+      } else {
+        // フィルタがない場合は自チームに制限
+        filter.teamId = myTeamId ?? -1;
+      }
+    }
+  }
+
+  // 3. 取得とアバター変換
+  const { items, total } = await findSubmissions(ctx.prisma, filter);
+  return {
+    items: items.map((s) => ({
+      ...s,
+      inTime: isInContestTime(s.problem.contest, s.submittedAt),
+      submittedAt: s.submittedAt.toISOString(),
+      user: {
+        ...s.user,
+        image: getAvatarUrl(s.user.id, !!s.user.image),
+      },
+    })),
+    total,
+  };
+}
 
 export const submissionRouter = router({
   getSubmissions: protectedProcedure
+    .input(submissionFilterSchema)
+    .output(submissionListSchema)
+    .query(({ ctx, input }) => listSubmissions(ctx, input)),
+  getSubmissionsRest: protectedProcedure
     .meta({
       openapi: {
         method: 'GET',
@@ -36,69 +107,9 @@ export const submissionRouter = router({
         protect: true,
       },
     })
-    .input(submissionFilterSchema)
-    .output(
-      z.object({
-        items: z.array(submissionSummarySchema),
-        total: z.number(),
-      })
-    )
-    .query(async ({ ctx, input }) => {
-      const contestId = input?.contestId;
-
-      // 1. アクセス制限の適用
-      if (contestId) {
-        await ensureContestAccess(ctx.prisma, contestId, ctx.user);
-      } else if (!ctx.user.isAdmin) {
-        // コンテストIDがない場合、一般ユーザーは自分の提出のみに制限
-        input = { ...input, userId: ctx.user.id };
-      }
-
-      // 2. フィルタの構築
-      const filter = { ...input };
-
-      if (contestId) {
-        const contest = await ctx.prisma.contest.findUnique({
-          where: { id: contestId },
-        });
-        const isOver = contest ? new Date() > new Date(contest.endAt) : false;
-        const isAdmin = !!ctx.user.isAdmin;
-
-        if (!isAdmin && !isOver) {
-          // コンテスト中は自チームの提出のみ表示
-          const myTeam = ctx.user.teams.find((t: any) => t.contestId === contestId);
-          const myTeamId = myTeam?.id;
-
-          if (filter.teamId) {
-            if (filter.teamId !== myTeamId) {
-              filter.teamId = myTeamId ?? -1;
-            }
-          } else if (filter.userId) {
-            if (filter.userId !== ctx.user.id) {
-              filter.userId = ctx.user.id;
-            }
-          } else {
-            // フィルタがない場合は自チームに制限
-            filter.teamId = myTeamId ?? -1;
-          }
-        }
-      }
-
-      // 3. 取得とアバター変換
-      const { items, total } = await findSubmissions(ctx.prisma, filter);
-      return {
-        items: items.map((s) => ({
-          ...s,
-          inTime: isInContestTime(s.problem.contest, s.submittedAt),
-          submittedAt: s.submittedAt.toISOString(),
-          user: {
-            ...s.user,
-            image: getAvatarUrl(s.user.id, !!s.user.image),
-          },
-        })),
-        total,
-      };
-    }),
+    .input(restSubmissionFilterSchema)
+    .output(submissionListSchema)
+    .query(({ ctx, input }) => listSubmissions(ctx, input)),
   getLanguages: publicProcedure.query(async ({ ctx }) => {
     return await findAllLanguages(ctx.prisma);
   }),
