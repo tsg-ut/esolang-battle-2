@@ -88,6 +88,8 @@ jobs:
       contents: read
       packages: write
     strategy:
+      # 1 つの失敗で、ほかのイメージの公開を取り消さない
+      fail-fast: false
       matrix:
         target: [web, worker, migration]
     env:
@@ -104,4 +106,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-      - run: docker push "$IMAGE"
+      # パッケージを初めて作るときに、レジストリが一時的に denied を返すことがある
+      - run: |
+          for attempt in 1 2 3; do
+            docker push "$IMAGE" && exit 0
+            sleep 15
+          done
+          exit 1
