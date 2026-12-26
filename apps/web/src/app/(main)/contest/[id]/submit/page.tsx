@@ -6,6 +6,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 
 import { LoginRequiredMessage } from '@/components/LoginRequiredMessage';
 import { CodeSubmitForm } from '@/components/submission/CodeSubmitForm';
+import { NoTeamNotice } from '@/components/submission/NoTeamNotice';
 import { useSubmissionNotice } from '@/components/submission/useSubmissionNotice';
 import { trpc } from '@/utils/trpc';
 import { App, Select } from 'antd';
@@ -120,6 +121,7 @@ function SubmitForm() {
             />
           </div>
 
+          <NoTeamNotice contestId={contestId} />
           <CodeSubmitForm
             languages={availableLanguages}
             selectedLanguageId={selectedLanguageId}

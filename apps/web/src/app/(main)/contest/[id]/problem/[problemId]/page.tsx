@@ -8,6 +8,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { LoginRequiredMessage } from '@/components/LoginRequiredMessage';
 import { MarkdownRenderer } from '@/components/MarkdownRenderer';
 import { CodeSubmitForm } from '@/components/submission/CodeSubmitForm';
+import { NoTeamNotice } from '@/components/submission/NoTeamNotice';
 import { useSubmissionNotice } from '@/components/submission/useSubmissionNotice';
 import { trpc } from '@/utils/trpc';
 import { CopyOutlined } from '@ant-design/icons';
@@ -155,14 +156,17 @@ export default function ProblemDetailPage() {
       <div className="border-t pt-8">
         <h3 className="mb-6 text-xl font-bold text-gray-900">Submit Solution</h3>
         {isLoggedIn ? (
-          <CodeSubmitForm
-            languages={problem.acceptedLanguages}
-            selectedLanguageId={selectedLanguageId}
-            onLanguageChange={setSelectedLanguageId}
-            onSubmit={handleSubmit}
-            submitLoading={submitMutation.isPending}
-            submitText="提出する"
-          />
+          <>
+            <NoTeamNotice contestId={contestId} />
+            <CodeSubmitForm
+              languages={problem.acceptedLanguages}
+              selectedLanguageId={selectedLanguageId}
+              onLanguageChange={setSelectedLanguageId}
+              onSubmit={handleSubmit}
+              submitLoading={submitMutation.isPending}
+              submitText="提出する"
+            />
+          </>
         ) : (
           <LoginRequiredMessage />
         )}
