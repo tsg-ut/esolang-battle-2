@@ -158,7 +158,8 @@ export default function JudgeDocsPage() {
     "stdout": "string",
     "stderr": "string",
     "exitCode": number,
-    "durationMs": number
+    "durationMs": number,
+    "timedOut": boolean // 制限時間に達して止めたか
   },
   "config": any // 問題設定の checkerConfig
 }`}
@@ -172,6 +173,11 @@ export default function JudgeDocsPage() {
   "message": "string" // (任意) 各ケースの表示メッセージ
 }`}
         </CodeBlock>
+        <Paragraph>
+          制限時間に達したケースは、チェッカーが AC を返したときを除いて TLE
+          になります。合計の制限時間に達して実行しなかったケースは、チェッカーを呼ばずに TLE
+          になります。
+        </Paragraph>
       </Card>
 
       <Card id="score-aggregator" title="2. Score Aggregator" className="mb-8 shadow-sm">

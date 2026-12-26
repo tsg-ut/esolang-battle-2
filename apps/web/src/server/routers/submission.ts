@@ -195,7 +195,7 @@ export const submissionRouter = router({
       });
     }
 
-    const slotId = await acquireExecutionSlot(ctx.user.id);
+    const slotId = await acquireExecutionSlot('test', ctx.user.id);
     try {
       const job = await testQueue.add('runTest', input);
       const result = (await job.waitUntilFinished(testQueueEvents)) as any;
@@ -206,7 +206,7 @@ export const submissionRouter = router({
         stderr: result.stderr ? Buffer.from(result.stderr).toString('utf8') : '',
       };
     } finally {
-      await releaseExecutionSlot(ctx.user.id, slotId);
+      await releaseExecutionSlot('test', ctx.user.id, slotId);
     }
   }),
   getSubmittableLanguageIdsForTeam: protectedProcedure
@@ -240,7 +240,7 @@ export const submissionRouter = router({
       throw new TRPCError({ code: 'FORBIDDEN', message: 'コンテストはまだ開始していません' });
     }
 
-    const slotId = await acquireExecutionSlot(ctx.user.id);
+    const slotId = await acquireExecutionSlot('submission', ctx.user.id);
     try {
       const submission = await createSubmission(ctx.prisma, {
         ...input,
@@ -258,7 +258,7 @@ export const submissionRouter = router({
         contestEndAt: problem.contest.endAt.toISOString(),
       };
     } catch (err) {
-      await releaseExecutionSlot(ctx.user.id, slotId);
+      await releaseExecutionSlot('submission', ctx.user.id, slotId);
       throw err;
     }
   }),

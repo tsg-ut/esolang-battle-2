@@ -1,9 +1,11 @@
 import { UnrecoverableError } from 'bullmq';
 
 import {
+  CASE_TIME_LIMIT_MS,
   CaseCheckerInput,
   CaseCheckerOutput,
   ScoreAggregatorInput,
+  TOTAL_TIME_LIMIT_MS,
   isInContestTime,
 } from '@esolang-battle/common';
 import { prisma } from '@esolang-battle/db';
@@ -81,7 +83,9 @@ export async function processSubmission(submissionId: number): Promise<{ timedOu
     let result: CaseCheckerOutput;
 
     // 判定ロジックの決定: TC固有スクリプト > Problemカスタムスクリプト > Problem組み込み
-    if (testcase.checkerScript && testcase.checkerLanguageId) {
+    if (execResult.skipped) {
+      result = { status: 'TLE', score: 0 };
+    } else if (testcase.checkerScript && testcase.checkerLanguageId) {
       // TestCase 固有のカスタムチェッカー
       const lang = tcLanguages.find((l: any) => l.id === testcase.checkerLanguageId);
       if (lang) {
@@ -97,6 +101,7 @@ export async function processSubmission(submissionId: number): Promise<{ timedOu
               stderr: Buffer.from(execResult.stderr).toString('utf8'),
               exitCode: execResult.exitCode,
               durationMs: execResult.durationMs,
+              timedOut: execResult.timedOut,
             },
             config: problem.checkerConfig,
           };
@@ -125,6 +130,7 @@ export async function processSubmission(submissionId: number): Promise<{ timedOu
             stderr: Buffer.from(execResult.stderr).toString('utf8'),
             exitCode: execResult.exitCode,
             durationMs: execResult.durationMs,
+            timedOut: execResult.timedOut,
           },
           config: problem.checkerConfig,
         };
@@ -149,10 +155,22 @@ export async function processSubmission(submissionId: number): Promise<{ timedOu
           stderr: Buffer.from(execResult.stderr).toString('utf8'),
           exitCode: execResult.exitCode,
           durationMs: execResult.durationMs,
+          timedOut: execResult.timedOut,
         },
         config: problem.checkerConfig,
       };
       result = runBuiltinChecker(problem.checkerName, input);
+    }
+
+    // 制限時間に達しても、出力だけで AC にするチェッカーの判定は変えない
+    if (execResult.timedOut && result.status !== 'AC') {
+      result = {
+        status: 'TLE',
+        score: result.score,
+        message: execResult.skipped
+          ? `全ケースの合計が制限時間 (${TOTAL_TIME_LIMIT_MS / 1000} 秒) に達したため、実行していません`
+          : `制限時間 (1 ケース ${CASE_TIME_LIMIT_MS / 1000} 秒、合計 ${TOTAL_TIME_LIMIT_MS / 1000} 秒) を超えました`,
+      };
     }
 
     checkerResults.push({
