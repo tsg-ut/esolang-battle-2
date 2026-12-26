@@ -28,3 +28,7 @@ docker-compose.override.yml
 # OS files
 .DS_Store
 Thumbs.db
+
+# DB のバックアップと通知の状態
+backups
+.monitor

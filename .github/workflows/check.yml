@@ -36,6 +36,9 @@ jobs:
 
       - run: pnpm test
 
+      # SC2016: コンテナの中で展開する変数を、意図して単一引用符で書いている
+      - run: shellcheck --external-sources --exclude SC2016,SC2119,SC2120 scripts/*.sh
+
   # 提出から判定、盤面への反映までを、実際の DB、Redis、コンテナで確認する
   integration:
     runs-on: ubuntu-latest
@@ -74,3 +77,31 @@ jobs:
             for (const name of names) await import(name);
             console.log([...names].join(', '));
           "
+
+  # 本番はビルドせず、ここで作ったイメージを使う (scripts/deploy.sh)
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [type-check, integration, docker-build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        target: [web, worker, migration]
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}/${{ matrix.target }}:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: >
+          docker build --target ${{ matrix.target }} --tag "$IMAGE"
+          --label org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          --label org.opencontainers.image.revision=${{ github.sha }} .
+
+      - run: echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - run: docker push "$IMAGE"
