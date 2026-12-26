@@ -1,4 +1,4 @@
-import { PrismaClient } from '../../prisma/generated/client/index';
+import type { PrismaClient } from '../client';
 
 export async function findAllLanguages(prisma: PrismaClient) {
   return await prisma.language.findMany({

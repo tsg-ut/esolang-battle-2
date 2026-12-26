@@ -1,4 +1,4 @@
-import { PrismaClient } from '../../../prisma/generated/client/index';
+import type { PrismaClient } from '../../client';
 
 /**
  * コンテストIDからボードを取得する

@@ -1,4 +1,4 @@
-import { PrismaClient } from '../../prisma/generated/client/index';
+import type { PrismaClient } from '../client';
 
 export async function findAllProblems(prisma: PrismaClient, contestId?: number) {
   return await prisma.problem.findMany({

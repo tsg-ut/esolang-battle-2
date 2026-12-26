@@ -1,4 +1,4 @@
-import { PrismaClient } from '../../prisma/generated/client/index';
+import type { PrismaClient } from '../client';
 
 export async function findAllTeams(prisma: PrismaClient) {
   return await prisma.team.findMany({

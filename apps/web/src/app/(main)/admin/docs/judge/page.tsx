@@ -225,6 +225,12 @@ export default function JudgeDocsPage() {
 }`}
         </CodeBlock>
         <Paragraph>
+          サンプル以外のケースの <Text code>message</Text>{' '}
+          は、コンテストの終了後に参加者へ表示します。
+          <Text code>summaryMessage</Text>{' '}
+          は開催中も表示するため、テストケースの内容を含めないでください。
+        </Paragraph>
+        <Paragraph>
           チェッカーか集計のスクリプトが、時間切れになるか、この形式の JSON
           を出力しなかったときは、提出を IE にします。原因は worker
           のログに残ります。直した後に再判定してください。
