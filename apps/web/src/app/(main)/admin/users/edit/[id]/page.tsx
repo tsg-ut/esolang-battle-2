@@ -7,6 +7,8 @@ import { Edit, useForm, useSelect } from '@refinedev/antd';
 import { useParsed } from '@refinedev/core';
 import { Checkbox, Form, Input, Select } from 'antd';
 
+import { MIN_PASSWORD_LENGTH } from '@esolang-battle/common';
+
 export default function UserEdit() {
   const { id } = useParsed();
   const userId = id ? String(id) : undefined;
@@ -51,7 +53,16 @@ export default function UserEdit() {
         >
           <Input />
         </Form.Item>
-        <Form.Item label="Password (leave blank to keep current)" name="password">
+        <Form.Item
+          label="Password (leave blank to keep current)"
+          name="password"
+          rules={[
+            {
+              min: MIN_PASSWORD_LENGTH,
+              message: `パスワードは ${MIN_PASSWORD_LENGTH} 文字以上にしてください`,
+            },
+          ]}
+        >
           <Input.Password placeholder="Enter new password to reset" />
         </Form.Item>
         <Form.Item label="Is Admin" name="isAdmin" valuePropName="checked">

@@ -6,6 +6,8 @@ import { trpc } from '@/utils/trpc';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { Button, Form, Input } from 'antd';
 
+import { MIN_PASSWORD_LENGTH } from '@esolang-battle/common';
+
 interface RegisterFormProps {
   onSuccess?: () => void;
   onError?: (error: string) => void;
@@ -56,7 +58,10 @@ export function RegisterForm({ onSuccess, onError }: RegisterFormProps) {
         label="パスワード"
         rules={[
           { required: true, message: 'パスワードを入力してください' },
-          { min: 4, message: 'パスワードは4文字以上で入力してください' },
+          {
+            min: MIN_PASSWORD_LENGTH,
+            message: `パスワードは ${MIN_PASSWORD_LENGTH} 文字以上にしてください`,
+          },
         ]}
       >
         <Input.Password

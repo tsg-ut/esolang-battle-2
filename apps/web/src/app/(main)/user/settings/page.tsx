@@ -32,7 +32,11 @@ import {
   Upload,
 } from 'antd';
 
-import { AVATAR_MIME_TYPES, MAX_AVATAR_FILE_SIZE } from '@esolang-battle/common';
+import {
+  AVATAR_MIME_TYPES,
+  MAX_AVATAR_FILE_SIZE,
+  MIN_PASSWORD_LENGTH,
+} from '@esolang-battle/common';
 
 const { Title, Text } = Typography;
 
@@ -356,7 +360,10 @@ function UserSettingsContent() {
             label={fullUser.hasPassword ? '新しいパスワード' : 'パスワード'}
             rules={[
               { required: true, message: '新しいパスワードを入力してください' },
-              { min: 4, message: '4文字以上で入力してください' },
+              {
+                min: MIN_PASSWORD_LENGTH,
+                message: `パスワードは ${MIN_PASSWORD_LENGTH} 文字以上にしてください`,
+              },
             ]}
           >
             <Input.Password prefix={<LockOutlined className="text-gray-400" />} />

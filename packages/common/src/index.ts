@@ -1,14 +1,20 @@
 import { z } from 'zod';
 
+import { MIN_PASSWORD_LENGTH } from './config';
+
 export const loginSchema = z.object({
   email: z.email(),
   password: z.string(),
 });
 
+export const newPasswordSchema = z.string().min(MIN_PASSWORD_LENGTH, {
+  message: `パスワードは ${MIN_PASSWORD_LENGTH} 文字以上にしてください`,
+});
+
 export const registerSchema = z.object({
   email: z.email(),
   name: z.string().min(1),
-  password: z.string().min(4),
+  password: newPasswordSchema,
 });
 
 export const contestIdSchema = z.object({

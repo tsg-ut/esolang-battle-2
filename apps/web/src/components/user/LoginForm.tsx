@@ -7,6 +7,8 @@ import { signIn } from 'next-auth/react';
 import { LockOutlined, UserOutlined } from '@ant-design/icons';
 import { Button, Form, Input } from 'antd';
 
+import { LOGIN_ATTEMPT_WINDOW_MS, LOGIN_BLOCKED_ERROR } from '@esolang-battle/common';
+
 interface LoginFormProps {
   onSuccess?: () => void;
   onError?: (error: string) => void;
@@ -25,7 +27,11 @@ export function LoginForm({ onSuccess, onError }: LoginFormProps) {
         redirect: false,
       });
 
-      if (result?.error) {
+      if (result?.error === LOGIN_BLOCKED_ERROR) {
+        onError?.(
+          `ログインの失敗が続いたため、一時的に止めています。${LOGIN_ATTEMPT_WINDOW_MS / 60_000} 分ほど待ってから再度お試しください`
+        );
+      } else if (result?.error) {
         onError?.('メールアドレスまたはパスワードが違います');
       } else {
         onSuccess?.();
