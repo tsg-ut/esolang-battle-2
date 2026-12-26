@@ -8,6 +8,7 @@ import { startRequeueTimer } from './jobs/requeue';
 import { markSubmissionAsInternalError, processSubmission } from './jobs/submission';
 import { TestJobData, processTest } from './jobs/test';
 import { cleanupOldContainers } from './lib/docker';
+import { withMetric } from './lib/metrics';
 import { connection } from './queue';
 
 // --- Types ---
@@ -44,7 +45,10 @@ async function main() {
     'submission',
     async (job: Job<SubmissionJobData>) => {
       console.log(`Processing submission ${job.data.submissionId}`);
-      await processSubmission(job.data.submissionId);
+      const { submissionId } = job.data;
+      await withMetric(job, { kind: 'SUBMISSION', submissionId }, () =>
+        processSubmission(submissionId)
+      );
     },
     { connection }
   );
@@ -54,7 +58,9 @@ async function main() {
     async (job: Job<TestJobData>) => {
       console.log(`Processing test code for language ${job.data.languageId}`);
       if (job.name === 'runTest') {
-        return await processTest(job.data);
+        return await withMetric(job, { kind: 'TEST', languageId: job.data.languageId }, () =>
+          processTest(job.data)
+        );
       }
     },
     { connection }

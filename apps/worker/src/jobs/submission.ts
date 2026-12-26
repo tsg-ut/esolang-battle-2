@@ -12,7 +12,7 @@ import { runBuiltinAggregator, runBuiltinChecker } from '../lib/builtin-judge';
 import { runAllTestCasesInSingleContainer, runJudgeScript } from '../lib/docker';
 import { boardUpdateQueue } from '../queue.js';
 
-export async function processSubmission(submissionId: number) {
+export async function processSubmission(submissionId: number): Promise<{ timedOut: boolean }> {
   const submission = await prisma.submission.findUnique({
     where: { id: submissionId },
     include: {
@@ -28,7 +28,7 @@ export async function processSubmission(submissionId: number) {
     },
   });
 
-  if (!submission || !submission.problem) return;
+  if (!submission || !submission.problem) return { timedOut: false };
 
   // 0. 以前の実行結果があれば削除 (再実行用)
   await prisma.execution.deleteMany({
@@ -243,6 +243,8 @@ export async function processSubmission(submissionId: number) {
 
   // 4. ボード更新ジョブをキューに積む
   await requestBoardSync(problem.contestId, reflected);
+
+  return { timedOut: Object.values(dockerResults).some((result) => result.timedOut) };
 }
 
 /**

@@ -8,6 +8,8 @@ export type DockerResult = {
   stderr: Buffer;
   exitCode: number;
   durationMs: number;
+  // 制限時間に達して強制終了したか
+  timedOut: boolean;
 };
 
 export type TestCaseWithIO = {
@@ -234,6 +236,7 @@ async function runExecutionBatch(
         stderr,
         exitCode: Number.isNaN(exitCode) ? -1 : exitCode,
         durationMs: Math.max(0, durationMs),
+        timedOut: isTimeout && exitCode === 137,
       };
     }
     return results;
