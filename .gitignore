@@ -62,3 +62,7 @@ yarn-error.log*
 tmp/
 temp/
 docker-compose.override.yml
+
+# scripts/backup.sh と scripts/monitor.sh が作るもの
+/backups/
+/.monitor/

@@ -10,6 +10,7 @@ import { markSubmissionAsInternalError, processSubmission } from './jobs/submiss
 import { TestJobData, processTest } from './jobs/test';
 import { flushBackground, runInBackground } from './lib/background';
 import { cleanupOldContainers } from './lib/docker';
+import { startHeartbeat } from './lib/heartbeat';
 import { withMetric } from './lib/metrics';
 import { connection } from './queue';
 
@@ -142,6 +143,8 @@ async function main() {
     runInBackground('requeue missing submissions', requeueMissingSubmissions());
     runInBackground('clean up old containers', cleanupOldContainers());
   }, PERIODIC_TASK_INTERVAL_MS);
+
+  startHeartbeat();
 
   // --- Shutdown ---
 

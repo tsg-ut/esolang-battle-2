@@ -1,0 +1,7 @@
+# scripts/load-test.sh が docker-compose.yml に重ねる設定。本番とは別の DB と Redis を使い、終わると消す
+services:
+  web:
+    # 本番の Web とぶつからないように、ホストのポートを使わない
+    ports: !reset []
+  migration:
+    restart: 'no'

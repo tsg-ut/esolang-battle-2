@@ -1,3 +1,5 @@
+# image の current は、scripts/deploy.sh が CI で作ったイメージに付ける名前。
+# なければ、docker compose up がこのディレクトリからビルドする
 services:
   db:
     image: postgres:17-alpine
@@ -28,6 +30,7 @@ services:
       retries: 5
 
   migration:
+    image: ${IMAGE_REGISTRY:-ghcr.io/tsg-ut/esolang-battle-2}/migration:${IMAGE_TAG:-current}
     build:
       context: .
       target: migration
@@ -42,6 +45,7 @@ services:
 
 
   web:
+    image: ${IMAGE_REGISTRY:-ghcr.io/tsg-ut/esolang-battle-2}/web:${IMAGE_TAG:-current}
     build:
       context: .
       target: web
@@ -63,8 +67,16 @@ services:
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
       SLACK_CLIENT_ID: ${SLACK_CLIENT_ID}
       SLACK_CLIENT_SECRET: ${SLACK_CLIENT_SECRET}
+      # Docker はコンテナ名を入れるため、healthcheck から 127.0.0.1 で接続できるように上書きする
+      HOSTNAME: 0.0.0.0
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
 
   worker:
+    image: ${IMAGE_REGISTRY:-ghcr.io/tsg-ut/esolang-battle-2}/worker:${IMAGE_TAG:-current}
     build:
       context: .
       target: worker
@@ -88,9 +100,15 @@ services:
       # worker 1 台が同時に実行する数
       SUBMISSION_CONCURRENCY: ${SUBMISSION_CONCURRENCY:-1}
       TEST_CONCURRENCY: ${TEST_CONCURRENCY:-1}
+    healthcheck:
+      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /tmp/worker-heartbeat) )) -lt 60"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
 
   # You can add more worker instances if needed for load balancing
   worker2:
+    image: ${IMAGE_REGISTRY:-ghcr.io/tsg-ut/esolang-battle-2}/worker:${IMAGE_TAG:-current}
     build:
       context: .
       target: worker
@@ -114,6 +132,11 @@ services:
       # worker 1 台が同時に実行する数
       SUBMISSION_CONCURRENCY: ${SUBMISSION_CONCURRENCY:-1}
       TEST_CONCURRENCY: ${TEST_CONCURRENCY:-1}
+    healthcheck:
+      test: ["CMD-SHELL", "test $$(( $$(date +%s) - $$(stat -c %Y /tmp/worker-heartbeat) )) -lt 60"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
 
 volumes:
   db-data:
