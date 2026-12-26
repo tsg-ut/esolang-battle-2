@@ -1,3 +1,5 @@
+import { UnrecoverableError } from 'bullmq';
+
 import {
   CaseCheckerInput,
   CaseCheckerOutput,
@@ -106,7 +108,8 @@ export function runBuiltinChecker(name: string, input: CaseCheckerInput): CaseCh
     }
 
     default:
-      return { status: 'RE', score: 0, message: `Unknown builtin checker: ${name}` };
+      // 問題の設定の誤りなので、参加者の失敗にしない
+      throw new UnrecoverableError(`Unknown builtin checker: ${name}`);
   }
 }
 
@@ -120,7 +123,7 @@ export function runBuiltinAggregator(
   const { results, submission } = input;
 
   // ステータスの優先順位 (後者ほど優先)
-  const statusPriority = ['AC', 'WA', 'TLE', 'RE', 'WJ'];
+  const statusPriority = ['AC', 'WA', 'TLE', 'RE'];
 
   let finalStatus: any = 'AC';
   let maxPriority = 0;

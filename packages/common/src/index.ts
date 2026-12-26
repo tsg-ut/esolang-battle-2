@@ -268,15 +268,18 @@ export const caseCheckerInputSchema = z.object({
   config: z.any().optional(),
 });
 
-export type JudgeStatus = 'AC' | 'WA' | 'TLE' | 'RE' | 'WJ';
+// 判定の結果。判定中 (WJ) と運営側の失敗 (IE) は、チェッカーからは返せない
+const judgeStatusSchema = z.enum(['AC', 'WA', 'TLE', 'RE']);
+export type JudgeStatus = z.infer<typeof judgeStatusSchema>;
 
 export type CaseCheckerInput = z.infer<typeof caseCheckerInputSchema>;
 
-export type CaseCheckerOutput = {
-  status: JudgeStatus;
-  score: number; // 個別ケースの点数
-  message?: string;
-};
+export const caseCheckerOutputSchema = z.object({
+  status: judgeStatusSchema,
+  score: z.number().default(0), // 個別ケースの点数
+  message: z.string().nullish(),
+});
+export type CaseCheckerOutput = z.infer<typeof caseCheckerOutputSchema>;
 
 export type ScoreAggregatorInput = {
   submission: {
@@ -292,11 +295,12 @@ export type ScoreAggregatorInput = {
   config: any; // Problem.aggregatorConfig
 };
 
-export type ScoreAggregatorOutput = {
-  status: JudgeStatus;
-  finalScore: number | null;
-  summaryMessage?: string;
-};
+export const scoreAggregatorOutputSchema = z.object({
+  status: judgeStatusSchema,
+  finalScore: z.number().int().nullable().default(null),
+  summaryMessage: z.string().nullish(),
+});
+export type ScoreAggregatorOutput = z.infer<typeof scoreAggregatorOutputSchema>;
 
 export * from './board';
 export * from './config';

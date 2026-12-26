@@ -24,6 +24,10 @@ test.each([
   expect(check(name, expected, actual)).toBe(status);
 });
 
+test('存在しないチェッカーは、参加者の失敗にせず例外にする', () => {
+  expect(() => check('NO_SUCH_CHECKER', 'a', 'a')).toThrow();
+});
+
 test('終了コードが 0 以外なら RE。ignoreExitCode なら出力で判定する', () => {
   expect(check('EXACT', 'a', 'a', {}, 1)).toBe('RE');
   expect(check('EXACT', 'a', 'a', { ignoreExitCode: true }, 1)).toBe('AC');
