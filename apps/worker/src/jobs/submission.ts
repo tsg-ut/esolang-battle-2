@@ -1,25 +1,31 @@
 import { UnrecoverableError } from 'bullmq';
+import { z } from 'zod';
 
 import {
+  CASE_TIME_LIMIT_MS,
   CaseCheckerInput,
   CaseCheckerOutput,
   ScoreAggregatorInput,
+  ScoreAggregatorOutput,
+  TOTAL_TIME_LIMIT_MS,
+  caseCheckerOutputSchema,
   isInContestTime,
+  scoreAggregatorOutputSchema,
 } from '@esolang-battle/common';
-import { prisma } from '@esolang-battle/db';
+import { Prisma, prisma } from '@esolang-battle/db';
 
 import { runBuiltinAggregator, runBuiltinChecker } from '../lib/builtin-judge';
-import { runAllTestCasesInSingleContainer, runJudgeScript } from '../lib/docker';
+import { DockerResult, JudgeScriptError, runAllTestCases, runJudgeScript } from '../lib/docker';
 import { boardUpdateQueue } from '../queue.js';
 
-export async function processSubmission(submissionId: number) {
+export async function processSubmission(submissionId: number): Promise<{ timedOut: boolean }> {
   const submission = await prisma.submission.findUnique({
     where: { id: submissionId },
     include: {
       language: true,
       problem: {
         include: {
-          testCases: { orderBy: { id: 'asc' } },
+          testCases: { orderBy: { id: 'asc' }, include: { checkerLanguage: true } },
           contest: true,
           checkerLanguage: true,
           aggregatorLanguage: true,
@@ -28,7 +34,7 @@ export async function processSubmission(submissionId: number) {
     },
   });
 
-  if (!submission || !submission.problem) return;
+  if (!submission || !submission.problem) return { timedOut: false };
 
   // 0. 以前の実行結果があれば削除 (再実行用)
   await prisma.execution.deleteMany({
@@ -43,133 +49,33 @@ export async function processSubmission(submissionId: number) {
   console.log(`[Judge] Processing submission ${submissionId} for problem ${problem.id}`);
 
   // 1. 全テストケースの実行
-  const dockerResults = await runAllTestCasesInSingleContainer(
+  const execResults = await runAllTestCases(
     image,
     Buffer.from(submission.code),
-    problem.testCases.map((tc: any) => ({ id: tc.id, input: tc.input }))
+    problem.testCases.map((testCase) => ({ id: testCase.id, input: testCase.input }))
   );
 
   // 2. 個別ケースの判定 (Case Checking)
-  const checkerResults: {
-    testCaseId: number;
-    isSample: boolean;
-    checkerResult: CaseCheckerOutput;
-  }[] = [];
-
-  // 各テストケースに関連する言語情報を一括取得 (TC個別のチェッカー用)
-  const tcLanguages = await prisma.language.findMany({
-    where: {
-      id: {
-        in: problem.testCases
-          .map((tc: any) => tc.checkerLanguageId)
-          .filter((id: any) => id !== null) as number[],
-      },
-    },
-  });
-
-  for (const testcase of problem.testCases) {
-    const execResult = dockerResults[testcase.id];
-    if (!execResult) {
-      checkerResults.push({
-        testCaseId: testcase.id,
-        isSample: testcase.isSample,
-        checkerResult: { status: 'RE', score: 0, message: 'Execution failed or timeout' },
-      });
-      continue;
-    }
-
-    let result: CaseCheckerOutput;
-
-    // 判定ロジックの決定: TC固有スクリプト > Problemカスタムスクリプト > Problem組み込み
-    if (testcase.checkerScript && testcase.checkerLanguageId) {
-      // TestCase 固有のカスタムチェッカー
-      const lang = tcLanguages.find((l: any) => l.id === testcase.checkerLanguageId);
-      if (lang) {
-        try {
-          const input: CaseCheckerInput = {
-            testCase: {
-              input: Buffer.from(testcase.input).toString('utf8'),
-              expectedOutput: Buffer.from(testcase.output).toString('utf8'),
-              isSample: testcase.isSample,
-            },
-            execution: {
-              stdout: Buffer.from(execResult.stdout).toString('utf8'),
-              stderr: Buffer.from(execResult.stderr).toString('utf8'),
-              exitCode: execResult.exitCode,
-              durationMs: execResult.durationMs,
-            },
-            config: problem.checkerConfig,
-          };
-          result = await runJudgeScript(lang.dockerImageId, testcase.checkerScript, input);
-        } catch (e: any) {
-          result = { status: 'RE', score: 0, message: `TC Checker Error: ${e.message}` };
-        }
-      } else {
-        result = { status: 'RE', score: 0, message: 'TC Checker Language not found' };
-      }
-    } else if (
-      problem.checkerType === 'CUSTOM' &&
-      problem.checkerScript &&
-      problem.checkerLanguage
-    ) {
-      // Problem 全体のカスタムチェッカー
-      try {
-        const input: CaseCheckerInput = {
-          testCase: {
-            input: Buffer.from(testcase.input).toString('utf8'),
-            expectedOutput: Buffer.from(testcase.output).toString('utf8'),
-            isSample: testcase.isSample,
-          },
-          execution: {
-            stdout: Buffer.from(execResult.stdout).toString('utf8'),
-            stderr: Buffer.from(execResult.stderr).toString('utf8'),
-            exitCode: execResult.exitCode,
-            durationMs: execResult.durationMs,
-          },
-          config: problem.checkerConfig,
-        };
-        result = await runJudgeScript(
-          problem.checkerLanguage.dockerImageId,
-          problem.checkerScript,
-          input
-        );
-      } catch (e: any) {
-        result = { status: 'RE', score: 0, message: `Problem Checker Error: ${e.message}` };
-      }
-    } else {
-      // 組み込みチェッカー
-      const input: CaseCheckerInput = {
-        testCase: {
-          input: Buffer.from(testcase.input).toString('utf8'),
-          expectedOutput: Buffer.from(testcase.output).toString('utf8'),
-          isSample: testcase.isSample,
-        },
-        execution: {
-          stdout: Buffer.from(execResult.stdout).toString('utf8'),
-          stderr: Buffer.from(execResult.stderr).toString('utf8'),
-          exitCode: execResult.exitCode,
-          durationMs: execResult.durationMs,
-        },
-        config: problem.checkerConfig,
-      };
-      result = runBuiltinChecker(problem.checkerName, input);
-    }
+  const checkerResults: ScoreAggregatorInput['results'] = [];
+  for (const testCase of problem.testCases) {
+    const execResult = execResults[testCase.id];
+    const checkerResult = await checkCase(problem, testCase, execResult);
 
     checkerResults.push({
-      testCaseId: testcase.id,
-      isSample: testcase.isSample,
-      checkerResult: result,
+      testCaseId: testCase.id,
+      isSample: testCase.isSample,
+      checkerResult,
     });
 
     // DBに実行詳細を保存
     await prisma.execution.create({
       data: {
-        testcase: { connect: { id: testcase.id } },
+        testcase: { connect: { id: testCase.id } },
         submission: { connect: { id: submission.id } },
-        status: result.status as any,
+        status: checkerResult.status,
         stdout: new Uint8Array(execResult.stdout),
         stderr: new Uint8Array(execResult.stderr),
-        message: result.message,
+        message: checkerResult.message,
         executionTime: execResult.durationMs,
         executedAt: new Date(),
       },
@@ -177,58 +83,15 @@ export async function processSubmission(submissionId: number) {
   }
 
   // 3. 提出全体の集計 (Aggregation)
-  let finalResult: { status: any; finalScore: number | null; summaryMessage?: string };
-
-  if (
-    problem.aggregatorType === 'CUSTOM' &&
-    problem.aggregatorScript &&
-    problem.aggregatorLanguage
-  ) {
-    try {
-      const aggInput: ScoreAggregatorInput = {
-        submission: {
-          id: submission.id,
-          codeLength: submission.codeLength,
-          languageId: submission.languageId,
-        },
-        results: checkerResults,
-        config: problem.aggregatorConfig,
-      };
-      const aggRes = await runJudgeScript(
-        problem.aggregatorLanguage.dockerImageId,
-        problem.aggregatorScript,
-        aggInput
-      );
-      finalResult = {
-        status: aggRes.status,
-        finalScore: aggRes.finalScore,
-        summaryMessage: aggRes.summaryMessage,
-      };
-    } catch (e: any) {
-      finalResult = {
-        status: 'RE',
-        finalScore: 0,
-        summaryMessage: `Aggregator Error: ${e.message}`,
-      };
-    }
-  } else {
-    // 組み込みアグリゲーター
-    const aggInput: ScoreAggregatorInput = {
-      submission: {
-        id: submission.id,
-        codeLength: submission.codeLength,
-        languageId: submission.languageId,
-      },
-      results: checkerResults,
-      config: problem.aggregatorConfig,
-    };
-    const aggRes = runBuiltinAggregator(problem.aggregatorName, aggInput);
-    finalResult = {
-      status: aggRes.status,
-      finalScore: aggRes.finalScore,
-      summaryMessage: aggRes.summaryMessage,
-    };
-  }
+  const finalResult = await aggregate(problem, {
+    submission: {
+      id: submission.id,
+      codeLength: submission.codeLength,
+      languageId: submission.languageId,
+    },
+    results: checkerResults,
+    config: problem.aggregatorConfig,
+  });
 
   // 最終結果の保存
   const reflected = await isReflectedOnBoard(submission, problem.contest);
@@ -243,6 +106,101 @@ export async function processSubmission(submissionId: number) {
 
   // 4. ボード更新ジョブをキューに積む
   await requestBoardSync(problem.contestId, reflected);
+
+  return { timedOut: Object.values(execResults).some((result) => result.timedOut) };
+}
+
+type Language = Prisma.LanguageGetPayload<object>;
+type ProblemWithJudge = Prisma.ProblemGetPayload<{
+  include: { checkerLanguage: true; aggregatorLanguage: true };
+}>;
+type TestCaseWithChecker = Prisma.TestCaseGetPayload<{ include: { checkerLanguage: true } }>;
+
+/**
+ * 1 ケースを判定する。チェッカーの不備は参加者の失敗にせず、例外を投げて提出を IE にする
+ */
+async function checkCase(
+  problem: ProblemWithJudge,
+  testCase: TestCaseWithChecker,
+  execResult: DockerResult
+): Promise<CaseCheckerOutput> {
+  if (execResult.skipped) {
+    return {
+      status: 'TLE',
+      score: 0,
+      message: '時間切れのケース数か合計時間が制限に達したため、実行していません',
+    };
+  }
+
+  const input: CaseCheckerInput = {
+    testCase: {
+      input: Buffer.from(testCase.input).toString('utf8'),
+      expectedOutput: Buffer.from(testCase.output).toString('utf8'),
+      isSample: testCase.isSample,
+    },
+    execution: {
+      stdout: execResult.stdout.toString('utf8'),
+      stderr: execResult.stderr.toString('utf8'),
+      exitCode: execResult.exitCode,
+      durationMs: execResult.durationMs,
+      timedOut: execResult.timedOut,
+    },
+    config: problem.checkerConfig,
+  };
+
+  // 判定ロジックの決定: TC固有スクリプト > Problemカスタムスクリプト > Problem組み込み
+  let result: CaseCheckerOutput;
+  if (testCase.checkerScript && testCase.checkerLanguageId) {
+    result = await runChecker(testCase.checkerLanguage, testCase.checkerScript, input);
+  } else if (problem.checkerType === 'CUSTOM' && problem.checkerScript && problem.checkerLanguage) {
+    result = await runChecker(problem.checkerLanguage, problem.checkerScript, input);
+  } else {
+    result = runBuiltinChecker(problem.checkerName, input);
+  }
+
+  // 制限時間に達しても、出力だけで AC にするチェッカーの判定は変えない
+  if (execResult.timedOut && result.status !== 'AC') {
+    return {
+      status: 'TLE',
+      score: result.score,
+      message: `制限時間 (1 ケース ${CASE_TIME_LIMIT_MS / 1000} 秒、合計 ${TOTAL_TIME_LIMIT_MS / 1000} 秒) を超えました`,
+    };
+  }
+  return result;
+}
+
+async function runChecker(
+  language: Language | null,
+  script: string,
+  input: CaseCheckerInput
+): Promise<CaseCheckerOutput> {
+  if (!language) throw new JudgeScriptError('Checker language not found');
+  const output = await runJudgeScript(language.dockerImageId, script, input);
+  return parseJudgeOutput(caseCheckerOutputSchema, output);
+}
+
+async function aggregate(
+  problem: ProblemWithJudge,
+  input: ScoreAggregatorInput
+): Promise<ScoreAggregatorOutput> {
+  if (
+    problem.aggregatorType === 'CUSTOM' &&
+    problem.aggregatorScript &&
+    problem.aggregatorLanguage
+  ) {
+    const { dockerImageId } = problem.aggregatorLanguage;
+    const output = await runJudgeScript(dockerImageId, problem.aggregatorScript, input);
+    return parseJudgeOutput(scoreAggregatorOutputSchema, output);
+  }
+  return runBuiltinAggregator(problem.aggregatorName, input);
+}
+
+function parseJudgeOutput<T>(schema: z.ZodType<T, unknown>, output: unknown): T {
+  const parsed = schema.safeParse(output);
+  if (!parsed.success) {
+    throw new JudgeScriptError(`Invalid output from judge script: ${parsed.error.message}`);
+  }
+  return parsed.data;
 }
 
 /**

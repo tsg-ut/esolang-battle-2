@@ -20,13 +20,16 @@
     "check-format": "prettier --check .",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
-    "check:types": "pnpm run build:common && pnpm run build:db && pnpm -r --no-bail run check:types"
+    "check:types": "pnpm run build:common && pnpm run build:db && pnpm -r --no-bail run check:types && tsc -p tsconfig.test.json",
+    "test": "vitest run --project unit",
+    "test:integration": "scripts/test-integration.sh"
   },
   "type": "module",
   "devDependencies": {
     "@eslint/js": "^9.39.4",
     "@next/eslint-plugin-next": "^16.4.6",
     "@trivago/prettier-plugin-sort-imports": "^6.0.2",
+    "@types/node": "^25.7.0",
     "eslint": "^9.39.4",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-jsx-a11y": "^6.10.2",
@@ -39,7 +42,8 @@
     "prisma": "^7.7.0",
     "turbo": "^2.9.6",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.58.2"
+    "typescript-eslint": "^8.58.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.7.0",

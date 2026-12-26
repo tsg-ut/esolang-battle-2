@@ -13,6 +13,7 @@ import {
   CodeOutlined,
   DatabaseOutlined,
   FileTextOutlined,
+  HistoryOutlined,
   KeyOutlined,
   TeamOutlined,
   TrophyOutlined,
@@ -85,6 +86,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 list: '/admin/api_tokens',
                 create: '/admin/api_tokens/create',
                 meta: { label: 'API Tokens', icon: <KeyOutlined /> },
+              },
+              {
+                name: 'logs',
+                list: '/admin/logs',
+                meta: { label: 'Operation Logs', icon: <HistoryOutlined /> },
               },
 
               // --- 大会管理 ---

@@ -21,9 +21,22 @@ export const REDIS_CONFIG = {
   },
 };
 
-// Execution Limits (コードテストと提出の合計)
-export const MAX_CONCURRENT_EXECUTIONS_PER_USER = 2;
-export const getExecutionSlotKey = (userId: string) => `execution-slots:${userId}`;
+// Execution Limits
+export const CASE_TIME_LIMIT_MS = 20 * 1000;
+// 提出 1 件の全ケースの合計
+export const TOTAL_TIME_LIMIT_MS = 120 * 1000;
+// この数のケースが時間切れになったら、残りを実行しない。
+// コンパイルが重いだけの提出を止めずに、無限ループが判定枠を使う時間を 60 秒に抑える
+export const MAX_TIMED_OUT_CASES = 3;
+
+// 1 人が同時に実行できる件数。提出とコードテストは別々に数える
+export type ExecutionSlotKind = 'submission' | 'test';
+export const MAX_CONCURRENT_EXECUTIONS_PER_USER: Record<ExecutionSlotKind, number> = {
+  submission: 1,
+  test: 1,
+};
+export const getExecutionSlotKey = (kind: ExecutionSlotKind, userId: string) =>
+  `execution-slots:${kind}:${userId}`;
 
 // Default BullMQ Job Options
 export const DEFAULT_JOB_OPTIONS = {
@@ -37,3 +50,12 @@ export const DEFAULT_JOB_OPTIONS = {
     count: 500,
   },
 };
+
+// 新しく設定するパスワードの長さ。これより短い設定済みのパスワードでもログインはできる
+export const MIN_PASSWORD_LENGTH = 10;
+
+// 同じメールアドレスか IP アドレスからのログインの失敗が、この時間にこの回数へ達したら、同じ時間だけ止める
+export const LOGIN_ATTEMPT_LIMIT = 10;
+export const LOGIN_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+// ログインを止めているときに、認証の処理から画面へ渡すエラー
+export const LOGIN_BLOCKED_ERROR = 'LoginBlocked';

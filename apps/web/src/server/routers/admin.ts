@@ -9,6 +9,7 @@ import {
   MAX_CODE_SIZE,
   listInContestSchema,
   listProblemsSchema,
+  newPasswordSchema,
   updateUserTeamSchema,
   upsertContestSchema,
   upsertLanguageSchema,
@@ -29,11 +30,29 @@ import { submissionQueue } from '../queue';
 import { adminProcedure, router } from '../trpc';
 
 export const adminRouter = router({
+  // Logs
+  adminGetLogs: adminProcedure
+    .input(z.object({ page: z.number().int().min(1), pageSize: z.number().int().min(1).max(100) }))
+    .query(async ({ ctx, input }) => {
+      const [items, total] = await Promise.all([
+        ctx.prisma.adminLog.findMany({
+          orderBy: { id: 'desc' },
+          skip: (input.page - 1) * input.pageSize,
+          take: input.pageSize,
+        }),
+        ctx.prisma.adminLog.count(),
+      ]);
+      return {
+        items: items.map((item) => ({ ...item, input: JSON.stringify(item.input) })),
+        total,
+      };
+    }),
+
   // Users
   adminGetUsers: adminProcedure.query(async ({ ctx }) => {
     return await ctx.prisma.user.findMany({
       orderBy: { id: 'asc' },
-      include: { teams: true },
+      select: { id: true, name: true, isAdmin: true, teams: true },
     });
   }),
   adminGetUser: adminProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
@@ -58,7 +77,7 @@ export const adminRouter = router({
       z.object({
         email: z.email(),
         name: z.string(),
-        password: z.string(),
+        password: newPasswordSchema,
         isAdmin: z.boolean(),
       })
     )
@@ -77,7 +96,7 @@ export const adminRouter = router({
         email: z.email().optional(),
         name: z.string().optional(),
         isAdmin: z.boolean().optional(),
-        password: z.string().optional(),
+        password: newPasswordSchema.optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -93,6 +112,7 @@ export const adminRouter = router({
           ...data,
           password: passwordHash,
         },
+        select: { id: true, name: true, isAdmin: true },
       });
     }),
   adminUpdateUserTeam: adminProcedure
@@ -117,7 +137,10 @@ export const adminRouter = router({
   adminDeleteUser: adminProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.user.delete({ where: { id: input.id } });
+      return await ctx.prisma.user.delete({
+        where: { id: input.id },
+        select: { id: true },
+      });
     }),
   adminDeleteUsers: adminProcedure
     .input(z.object({ ids: z.array(z.string()) }))
@@ -172,7 +195,7 @@ export const adminRouter = router({
   adminGetTeam: adminProcedure.input(z.object({ id: z.number() })).query(async ({ ctx, input }) => {
     const team = await ctx.prisma.team.findUnique({
       where: { id: input.id },
-      include: { contest: true, users: true },
+      include: { contest: true, users: { select: { id: true, name: true } } },
     });
     if (!team) throw new Error('Team not found');
     return {
@@ -450,7 +473,7 @@ export const adminRouter = router({
       include: {
         problem: { include: { contest: true } },
         language: true,
-        user: true,
+        user: { select: { id: true, name: true } },
       },
     });
     return subs.map((s) => ({
@@ -470,7 +493,7 @@ export const adminRouter = router({
         include: {
           problem: { include: { contest: true } },
           language: true,
-          user: true,
+          user: { select: { id: true, name: true } },
         },
       });
       if (!sub) throw new Error('Submission not found');
@@ -549,7 +572,7 @@ export const adminRouter = router({
   adminGetApiTokens: adminProcedure.query(async ({ ctx }) => {
     const tokens = await ctx.prisma.apiToken.findMany({
       orderBy: { createdAt: 'desc' },
-      include: { user: true },
+      include: { user: { select: { id: true, name: true } } },
     });
     return tokens.map((t) => ({
       ...t,

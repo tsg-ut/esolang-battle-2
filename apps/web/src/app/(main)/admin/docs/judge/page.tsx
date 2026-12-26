@@ -158,7 +158,8 @@ export default function JudgeDocsPage() {
     "stdout": "string",
     "stderr": "string",
     "exitCode": number,
-    "durationMs": number
+    "durationMs": number,
+    "timedOut": boolean // 制限時間に達して止めたか
   },
   "config": any // 問題設定の checkerConfig
 }`}
@@ -167,11 +168,16 @@ export default function JudgeDocsPage() {
         <Title level={5}>Output JSON (stdout)</Title>
         <CodeBlock>
           {`{
-  "status": "AC" | "WA" | "TLE" | "RE" | "WJ",
+  "status": "AC" | "WA" | "TLE" | "RE",
   "score": number, // このケースの獲得点数
   "message": "string" // (任意) 各ケースの表示メッセージ
 }`}
         </CodeBlock>
+        <Paragraph>
+          制限時間に達したケースは、チェッカーが AC を返したときを除いて TLE になります。時間切れが
+          3 ケースになるか、合計が 120 秒に達すると、残りのケースは実行せず、チェッカーを呼ばずに
+          TLE にします。
+        </Paragraph>
       </Card>
 
       <Card id="score-aggregator" title="2. Score Aggregator" className="mb-8 shadow-sm">
@@ -213,11 +219,22 @@ export default function JudgeDocsPage() {
         <Title level={5}>Output JSON (stdout)</Title>
         <CodeBlock>
           {`{
-  "status": "AC" | "WA" | "TLE" | "RE" | "WJ",
+  "status": "AC" | "WA" | "TLE" | "RE",
   "finalScore": number | null,
   "summaryMessage": "string" // (任意) 提出全体のサマリー
 }`}
         </CodeBlock>
+        <Paragraph>
+          サンプル以外のケースの <Text code>message</Text>{' '}
+          は、コンテストの終了後に参加者へ表示します。
+          <Text code>summaryMessage</Text>{' '}
+          は開催中も表示するため、テストケースの内容を含めないでください。
+        </Paragraph>
+        <Paragraph>
+          チェッカーか集計のスクリプトが、時間切れになるか、この形式の JSON
+          を出力しなかったときは、提出を IE にします。原因は worker
+          のログに残ります。直した後に再判定してください。
+        </Paragraph>
       </Card>
     </div>
   );

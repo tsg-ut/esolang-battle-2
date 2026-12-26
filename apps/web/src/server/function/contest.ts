@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server';
 
-import { PrismaClient } from '@esolang-battle/db';
+import type { PrismaClient } from '@esolang-battle/db';
 
 export const CONTEST_NOT_STARTED_MESSAGE =
   'コンテストはまだ開始していません。開始時刻になると表示されます。';

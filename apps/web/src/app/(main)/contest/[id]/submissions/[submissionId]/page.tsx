@@ -254,21 +254,57 @@ export default function SubmissionDetailPage() {
               }
               styles={{ body: { padding: 16 }, header: { backgroundColor: '#fafafa' } }}
             >
-              <Space direction="vertical" style={{ width: '100%' }} size="middle">
-                {exec.message && (
-                  <Alert
-                    message={
-                      <span>
-                        <Text strong>Checker Message:</Text> {exec.message}
-                      </span>
-                    }
-                    type="warning"
-                    showIcon={false}
-                    style={{ fontSize: '12px' }}
-                  />
-                )}
+              {exec.isHidden ? (
+                <Text type="secondary">入出力はコンテストの終了後に表示されます。</Text>
+              ) : (
+                <Space direction="vertical" style={{ width: '100%' }} size="middle">
+                  {exec.message && (
+                    <Alert
+                      message={
+                        <span>
+                          <Text strong>Checker Message:</Text> {exec.message}
+                        </span>
+                      }
+                      type="warning"
+                      showIcon={false}
+                      style={{ fontSize: '12px' }}
+                    />
+                  )}
 
-                {exec.testcase.input && (
+                  {exec.testcase.input && (
+                    <div>
+                      <Row justify="space-between" align="middle" style={{ marginBottom: 4 }}>
+                        <Col>
+                          <Text
+                            type="secondary"
+                            strong
+                            style={{ fontSize: '12px', textTransform: 'uppercase' }}
+                          >
+                            Input
+                          </Text>
+                        </Col>
+                        <Col>
+                          <CopyButton text={exec.testcase.input} label={`Case #${idx + 1} Input`} />
+                        </Col>
+                      </Row>
+                      <pre
+                        style={{
+                          maxHeight: 128,
+                          overflow: 'auto',
+                          padding: 8,
+                          backgroundColor: '#f5f5f5',
+                          border: '1px solid #d9d9d9',
+                          borderRadius: 4,
+                          margin: 0,
+                          fontSize: '12px',
+                          fontFamily: 'monospace',
+                        }}
+                      >
+                        {exec.testcase.input}
+                      </pre>
+                    </div>
+                  )}
+
                   <div>
                     <Row justify="space-between" align="middle" style={{ marginBottom: 4 }}>
                       <Col>
@@ -277,11 +313,11 @@ export default function SubmissionDetailPage() {
                           strong
                           style={{ fontSize: '12px', textTransform: 'uppercase' }}
                         >
-                          Input
+                          Stdout
                         </Text>
                       </Col>
                       <Col>
-                        <CopyButton text={exec.testcase.input} label={`Case #${idx + 1} Input`} />
+                        <CopyButton text={exec.stdout || ''} label={`Case #${idx + 1} Stdout`} />
                       </Col>
                     </Row>
                     <pre
@@ -295,86 +331,54 @@ export default function SubmissionDetailPage() {
                         margin: 0,
                         fontSize: '12px',
                         fontFamily: 'monospace',
-                      }}
-                    >
-                      {exec.testcase.input}
-                    </pre>
-                  </div>
-                )}
-
-                <div>
-                  <Row justify="space-between" align="middle" style={{ marginBottom: 4 }}>
-                    <Col>
-                      <Text
-                        type="secondary"
-                        strong
-                        style={{ fontSize: '12px', textTransform: 'uppercase' }}
-                      >
-                        Stdout
-                      </Text>
-                    </Col>
-                    <Col>
-                      <CopyButton text={exec.stdout || ''} label={`Case #${idx + 1} Stdout`} />
-                    </Col>
-                  </Row>
-                  <pre
-                    style={{
-                      maxHeight: 128,
-                      overflow: 'auto',
-                      padding: 8,
-                      backgroundColor: '#f5f5f5',
-                      border: '1px solid #d9d9d9',
-                      borderRadius: 4,
-                      margin: 0,
-                      fontSize: '12px',
-                      fontFamily: 'monospace',
-                      whiteSpace: 'pre-wrap',
-                    }}
-                  >
-                    {exec.stdout || (
-                      <Text italic type="secondary">
-                        (empty)
-                      </Text>
-                    )}
-                  </pre>
-                </div>
-
-                {exec.stderr && (
-                  <div>
-                    <Row justify="space-between" align="middle" style={{ marginBottom: 4 }}>
-                      <Col>
-                        <Text
-                          type="danger"
-                          strong
-                          style={{ fontSize: '12px', textTransform: 'uppercase' }}
-                        >
-                          Stderr
-                        </Text>
-                      </Col>
-                      <Col>
-                        <CopyButton text={exec.stderr} label={`Case #${idx + 1} Stderr`} />
-                      </Col>
-                    </Row>
-                    <pre
-                      style={{
-                        maxHeight: 128,
-                        overflow: 'auto',
-                        padding: 8,
-                        backgroundColor: '#fff2f0',
-                        border: '1px solid #ffccc7',
-                        borderRadius: 4,
-                        margin: 0,
-                        fontSize: '12px',
-                        fontFamily: 'monospace',
                         whiteSpace: 'pre-wrap',
-                        color: '#ff4d4f',
                       }}
                     >
-                      {exec.stderr}
+                      {exec.stdout || (
+                        <Text italic type="secondary">
+                          (empty)
+                        </Text>
+                      )}
                     </pre>
                   </div>
-                )}
-              </Space>
+
+                  {exec.stderr && (
+                    <div>
+                      <Row justify="space-between" align="middle" style={{ marginBottom: 4 }}>
+                        <Col>
+                          <Text
+                            type="danger"
+                            strong
+                            style={{ fontSize: '12px', textTransform: 'uppercase' }}
+                          >
+                            Stderr
+                          </Text>
+                        </Col>
+                        <Col>
+                          <CopyButton text={exec.stderr} label={`Case #${idx + 1} Stderr`} />
+                        </Col>
+                      </Row>
+                      <pre
+                        style={{
+                          maxHeight: 128,
+                          overflow: 'auto',
+                          padding: 8,
+                          backgroundColor: '#fff2f0',
+                          border: '1px solid #ffccc7',
+                          borderRadius: 4,
+                          margin: 0,
+                          fontSize: '12px',
+                          fontFamily: 'monospace',
+                          whiteSpace: 'pre-wrap',
+                          color: '#ff4d4f',
+                        }}
+                      >
+                        {exec.stderr}
+                      </pre>
+                    </div>
+                  )}
+                </Space>
+              )}
             </Card>
           ))}
         </Space>

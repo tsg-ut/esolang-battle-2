@@ -1,5 +1,5 @@
 import { BoardData, BoardType } from '@esolang-battle/common';
-import { PrismaClient, findBoardByContestId } from '@esolang-battle/db';
+import { type PrismaClient, findBoardByContestId } from '@esolang-battle/db';
 
 export async function getBoard(prisma: PrismaClient, contestId: number): Promise<BoardData | null> {
   const board = await findBoardByContestId(prisma, contestId);

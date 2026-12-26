@@ -154,6 +154,8 @@ model Language {
   problemCheckers    Problem[]  @relation("ProblemCheckerLanguage")
   problemAggregators Problem[]  @relation("ProblemAggregatorLanguage")
   testCaseCheckers   TestCase[] @relation("TestCaseCheckerLanguage")
+
+  executionMetrics ExecutionMetric[]
 }
 
 enum JudgeType {
@@ -248,7 +250,49 @@ model Submission {
   problem   Problem @relation(fields: [problemId], references: [id])
   problemId Int
 
-  executions Execution[]
+  executions       Execution[]
+  executionMetrics ExecutionMetric[]
+}
+
+enum ExecutionKind {
+  SUBMISSION
+  TEST
+}
+
+/// Timing of one judge or code test job, kept to measure waits and plan capacity.
+/// Rejudges and retries add rows, so the first row of a submission is its original judge
+model ExecutionMetric {
+  id         Int           @id @default(autoincrement())
+  kind       ExecutionKind
+  queuedAt   DateTime      /// When the job was added to the queue
+  startedAt  DateTime      /// When this attempt started
+  finishedAt DateTime
+  timedOut   Boolean       /// The time limit was reached
+  failed     Boolean       /// The attempt failed on our side
+
+  submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
+  submissionId Int?
+
+  language   Language? @relation(fields: [languageId], references: [id], onDelete: SetNull)
+  languageId Int?
+
+  @@index([queuedAt])
+  @@index([submissionId])
+}
+
+/// One change made from the admin screen. Rows are kept after the admin or the target is deleted,
+/// so there are no relations
+model AdminLog {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  adminId   String
+  adminName String?
+  action    String   /// Name of the API, e.g. adminDeleteSubmission
+  input     Json     /// Secrets are masked and large values are shortened
+  resultId  String?  /// ID of the created or changed row
+  succeeded Boolean? /// Null if the server stopped before the action finished
+
+  @@index([createdAt])
 }
 
 /// Status of execution (e.g. AC/WA/TLE etc.)
