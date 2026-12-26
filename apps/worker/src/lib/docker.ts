@@ -1,7 +1,11 @@
 import Docker from 'dockerode';
 import tar from 'tar-stream';
 
-import { CASE_TIME_LIMIT_MS, TOTAL_TIME_LIMIT_MS } from '@esolang-battle/common';
+import {
+  CASE_TIME_LIMIT_MS,
+  MAX_TIMED_OUT_CASES,
+  TOTAL_TIME_LIMIT_MS,
+} from '@esolang-battle/common';
 
 const docker = new Docker();
 
@@ -12,7 +16,7 @@ export type DockerResult = {
   durationMs: number;
   // 制限時間に達して強制終了したか
   timedOut: boolean;
-  // 合計時間の制限に達したため、このケースを実行しなかったか
+  // 時間切れのケース数か合計時間の制限に達したため、このケースを実行しなかったか
   skipped: boolean;
 };
 
@@ -153,6 +157,7 @@ async function runExecutionBatch(
   // kill -1 は、実行した sh とコンテナの PID 1 以外のすべてのプロセスを止める。
   // 後のケースに影響しないように、制限時間内に終わったときも残ったプロセスを止める
   const scriptLines: string[] = [
+    'timed_out=0',
     'run_case() {',
     `  /usr/bin/time -v -o /tmp/TIME_$1 script /tmp/${codeFileName} < /tmp/IN_$1 > /tmp/OUT_$1 2>/tmp/ERR_$1 &`,
     '  pid=$!',
@@ -161,6 +166,8 @@ async function runExecutionBatch(
     '  echo $? > /tmp/EXIT_$1',
     '  kill -9 -1',
     '  wait',
+    '  if [ -e /tmp/TLE_$1 ]; then timed_out=$((timed_out + 1)); fi',
+    `  if [ "$timed_out" -ge ${MAX_TIMED_OUT_CASES} ]; then exit; fi`,
     '}',
   ];
   for (const tc of testCases) {
@@ -208,6 +215,9 @@ async function runExecutionBatch(
     const archiveStream = await container.getArchive({ path: '/tmp' });
     const outputFiles = await extractTar(archiveStream);
 
+    const timedOutCases = testCases.filter((tc) => `TLE_${tc.id}` in outputFiles).length;
+    const stoppedEarly = isTimeout || timedOutCases >= MAX_TIMED_OUT_CASES;
+
     const results: Record<number, DockerResult> = {};
     for (const tc of testCases) {
       const base = String(tc.id);
@@ -220,8 +230,8 @@ async function runExecutionBatch(
       let exitCode = parseInt(exitText.trim(), 10);
 
       const reachedCaseLimit = `TLE_${base}` in outputFiles;
-      const reachedTotalLimit = isTimeout && !(`EXIT_${base}` in outputFiles);
-      const timedOut = reachedCaseLimit || reachedTotalLimit;
+      const notFinished = stoppedEarly && !(`EXIT_${base}` in outputFiles);
+      const timedOut = reachedCaseLimit || notFinished;
 
       if (timedOut) {
         exitCode = 137;
@@ -255,7 +265,7 @@ async function runExecutionBatch(
         exitCode: Number.isNaN(exitCode) ? -1 : exitCode,
         durationMs: Math.max(0, durationMs),
         timedOut,
-        skipped: reachedTotalLimit && !(`OUT_${base}` in outputFiles),
+        skipped: notFinished && !(`OUT_${base}` in outputFiles),
       };
     }
     return results;

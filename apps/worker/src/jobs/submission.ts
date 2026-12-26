@@ -168,7 +168,7 @@ export async function processSubmission(submissionId: number): Promise<{ timedOu
         status: 'TLE',
         score: result.score,
         message: execResult.skipped
-          ? `全ケースの合計が制限時間 (${TOTAL_TIME_LIMIT_MS / 1000} 秒) に達したため、実行していません`
+          ? '時間切れのケース数か合計時間が制限に達したため、実行していません'
           : `制限時間 (1 ケース ${CASE_TIME_LIMIT_MS / 1000} 秒、合計 ${TOTAL_TIME_LIMIT_MS / 1000} 秒) を超えました`,
       };
     }

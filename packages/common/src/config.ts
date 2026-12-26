@@ -24,7 +24,10 @@ export const REDIS_CONFIG = {
 // Execution Limits
 export const CASE_TIME_LIMIT_MS = 20 * 1000;
 // 提出 1 件の全ケースの合計
-export const TOTAL_TIME_LIMIT_MS = 60 * 1000;
+export const TOTAL_TIME_LIMIT_MS = 120 * 1000;
+// この数のケースが時間切れになったら、残りを実行しない。
+// コンパイルが重いだけの提出を止めずに、無限ループが判定枠を使う時間を 60 秒に抑える
+export const MAX_TIMED_OUT_CASES = 3;
 
 // 1 人が同時に実行できる件数。提出とコードテストは別々に数える
 export type ExecutionSlotKind = 'submission' | 'test';
