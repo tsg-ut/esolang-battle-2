@@ -159,21 +159,30 @@ export const submissionRouter = router({
           id: submission.problem.id,
           title: submission.problem.title,
         },
-        executions: submission.executions.map((e: any) => ({
-          testcaseId: e.testcaseId,
-          status: e.status,
-          stdout: e.stdout ? Buffer.from(e.stdout).toString('utf8') : '',
-          stderr: e.stderr ? Buffer.from(e.stderr).toString('utf8') : '',
-          message: e.message,
-          executionTime: e.executionTime,
-          executedAt: e.executedAt,
-          testcase: {
-            id: e.testcase.id,
-            input: e.testcase.input ? Buffer.from(e.testcase.input).toString('utf8') : '',
-            output: e.testcase.output ? Buffer.from(e.testcase.output).toString('utf8') : '',
-            isSample: e.testcase.isSample,
-          },
-        })),
+        executions: submission.executions.map((e: any) => {
+          // サンプル以外のケースは、開催中は結果と実行時間だけを返す。出力やチェッカーの
+          // メッセージからも、入力や期待する出力が分かるため含めない
+          const isHidden = !isAdmin && !isOver && !e.testcase.isSample;
+          const text = (bytes: Uint8Array | null) =>
+            isHidden || !bytes ? '' : Buffer.from(bytes).toString('utf8');
+
+          return {
+            testcaseId: e.testcaseId,
+            status: e.status,
+            isHidden,
+            stdout: text(e.stdout),
+            stderr: text(e.stderr),
+            message: isHidden ? null : e.message,
+            executionTime: e.executionTime,
+            executedAt: e.executedAt,
+            testcase: {
+              id: e.testcase.id,
+              input: text(e.testcase.input),
+              output: text(e.testcase.output),
+              isSample: e.testcase.isSample,
+            },
+          };
+        }),
       };
 
       return result;

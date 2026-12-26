@@ -103,3 +103,55 @@ test('チームに所属していなくても提出でき、開催中は自分�
   expect(await list(red.user)).toEqual([redSubmission.id]);
   expect(await list(red.user, { userId: guest.id })).toEqual([redSubmission.id]);
 });
+
+test('サンプル以外のケースは、開催中は管理者にだけ中身を見せる', async () => {
+  const { contest, python, problem, red } = await createContestFixture();
+  const submission = await prisma.submission.create({
+    data: {
+      code: Buffer.from('1'),
+      codeLength: 1,
+      submittedAt: new Date(),
+      status: 'WA',
+      userId: red.user.id,
+      languageId: python.id,
+      problemId: problem.id,
+      executions: {
+        create: problem.testCases.map((testCase) => ({
+          testcaseId: testCase.id,
+          status: 'WA',
+          stdout: Buffer.from(`out-${Buffer.from(testCase.input)}`),
+          stderr: Buffer.from(`err-${Buffer.from(testCase.input)}`),
+          message: `Expected [${Buffer.from(testCase.output)}]`,
+          executionTime: 12,
+          executedAt: new Date(),
+        })),
+      },
+    },
+  });
+  const detailFor = async (user: typeof red.user) => {
+    const detail = await callerFor(user).getSubmissionDetail({ submissionId: submission.id });
+    return detail!.executions;
+  };
+
+  const [sample, hidden] = await detailFor(red.user);
+  expect(sample).toMatchObject({
+    isHidden: false,
+    stdout: 'out-sample',
+    testcase: { input: 'sample' },
+  });
+  expect(hidden).toMatchObject({ isHidden: true, status: 'WA', executionTime: 12 });
+  expect(JSON.stringify(hidden)).not.toMatch(/out-|err-|Expected|"hidden"/);
+
+  const admin = await createUser('admin', [], true);
+  expect((await detailFor(admin))[1]).toMatchObject({ isHidden: false, stdout: 'out-hidden' });
+
+  await prisma.contest.update({
+    where: { id: contest.id },
+    data: { endAt: new Date(Date.now() - 1000) },
+  });
+  expect((await detailFor(red.user))[1]).toMatchObject({
+    isHidden: false,
+    message: 'Expected [hidden]',
+    testcase: { input: 'hidden', output: 'hidden' },
+  });
+});
