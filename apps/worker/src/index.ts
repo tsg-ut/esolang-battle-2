@@ -29,13 +29,29 @@ function releaseSubmissionSlot(job: Job<SubmissionJobData>) {
   if (!userId || !slotId) return;
 
   connection
-    .zrem(getExecutionSlotKey(userId), slotId)
+    .zrem(getExecutionSlotKey('submission', userId), slotId)
     .catch((err) => console.error(`Failed to release execution slot ${slotId}:`, err));
+}
+
+/**
+ * 同時に実行する数。増やすときは、1 件あたり最大 512MB のメモリを使うことに注意する
+ */
+function getConcurrency(name: string) {
+  const value = process.env[name];
+  if (!value) return 1;
+  const concurrency = Number(value);
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new Error(`${name} must be a positive integer: ${value}`);
+  }
+  return concurrency;
 }
 
 // --- Main Startup ---
 
 async function main() {
+  const submissionConcurrency = getConcurrency('SUBMISSION_CONCURRENCY');
+  const testConcurrency = getConcurrency('TEST_CONCURRENCY');
+
   console.log('Cleaning up old containers...');
   await cleanupOldContainers();
 
@@ -50,7 +66,7 @@ async function main() {
         processSubmission(submissionId)
       );
     },
-    { connection }
+    { connection, concurrency: submissionConcurrency }
   );
 
   const testWorker = new Worker<TestJobData>(
@@ -63,7 +79,7 @@ async function main() {
         );
       }
     },
-    { connection }
+    { connection, concurrency: testConcurrency }
   );
 
   const boardUpdateWorker = new Worker<BoardUpdateJobData>(
@@ -114,7 +130,9 @@ async function main() {
 
   startRequeueTimer();
 
-  console.log('Worker started (submission, test, board-update)...');
+  console.log(
+    `Worker started (submission: ${submissionConcurrency}, test: ${testConcurrency}, board-update: 1)...`
+  );
 }
 
 main().catch((err) => {

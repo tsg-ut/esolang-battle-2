@@ -263,6 +263,7 @@ export const caseCheckerInputSchema = z.object({
     stderr: z.string(),
     exitCode: z.number(),
     durationMs: z.number(),
+    timedOut: z.boolean(),
   }),
   config: z.any().optional(),
 });

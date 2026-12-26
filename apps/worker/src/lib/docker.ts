@@ -1,6 +1,12 @@
 import Docker from 'dockerode';
 import tar from 'tar-stream';
 
+import {
+  CASE_TIME_LIMIT_MS,
+  MAX_TIMED_OUT_CASES,
+  TOTAL_TIME_LIMIT_MS,
+} from '@esolang-battle/common';
+
 const docker = new Docker();
 
 export type DockerResult = {
@@ -10,6 +16,8 @@ export type DockerResult = {
   durationMs: number;
   // 制限時間に達して強制終了したか
   timedOut: boolean;
+  // 時間切れのケース数か合計時間の制限に達したため、このケースを実行しなかったか
+  skipped: boolean;
 };
 
 export type TestCaseWithIO = {
@@ -17,9 +25,7 @@ export type TestCaseWithIO = {
   input: string;
 };
 
-const DEFAULT_TIMEOUT_MS = 20000; // 20s
 const MEMORY_LIMIT = 512 * 1024 * 1024; // 512MB
-const BATCH_MEMORY_LIMIT = 1024 * 1024 * 1024; // 1GB
 // 全言語のイメージで計測した実行時の pids.peak は最大 56 (F#、6 CPU 相当)。
 // Go と Elixir は CPU 数に比例して増え、12 CPU 相当では 76 になる。fork bomb もこの値で止まる
 const PIDS_LIMIT = 512;
@@ -96,9 +102,9 @@ async function extractTar(stream: any): Promise<Record<string, Buffer>> {
  */
 const WORKER_LABEL = { 'com.esolang-battle.container-type': 'worker-task' };
 
-const getHostConfig = (memoryLimit: number): Docker.HostConfig => ({
-  Memory: memoryLimit,
-  MemorySwap: memoryLimit,
+const getHostConfig = (): Docker.HostConfig => ({
+  Memory: MEMORY_LIMIT,
+  MemorySwap: MEMORY_LIMIT,
   PidsLimit: PIDS_LIMIT,
   CapDrop: ['ALL'],
   CapAdd: CAP_ADD,
@@ -140,24 +146,36 @@ export async function cleanupOldContainers() {
 async function runExecutionBatch(
   image: string,
   code: string | Buffer,
-  testCases: TestCaseWithIO[],
-  timeoutMs: number, // 各テストケースあたりのタイムアウト
-  memoryLimit: number
+  testCases: TestCaseWithIO[]
 ): Promise<Record<number, DockerResult>> {
   const codeFileName = 'solution.src';
   const files: Record<string, string | Buffer> = {
     [codeFileName]: code,
   };
 
-  const scriptLines: string[] = [];
+  // 1 ケースごとに制限時間で止める。timeout コマンドは、ない言語や書式が違う言語があるため使わない。
+  // kill -1 は、実行した sh とコンテナの PID 1 以外のすべてのプロセスを止める。
+  // 後のケースに影響しないように、制限時間内に終わったときも残ったプロセスを止める
+  const scriptLines: string[] = [
+    'timed_out=0',
+    'run_case() {',
+    `  /usr/bin/time -v -o /tmp/TIME_$1 script /tmp/${codeFileName} < /tmp/IN_$1 > /tmp/OUT_$1 2>/tmp/ERR_$1 &`,
+    '  pid=$!',
+    `  (sleep ${CASE_TIME_LIMIT_MS / 1000}; echo 1 > /tmp/TLE_$1; kill -9 -1) &`,
+    '  wait $pid',
+    '  echo $? > /tmp/EXIT_$1',
+    '  kill -9 -1',
+    '  wait',
+    '  if [ -e /tmp/TLE_$1 ]; then timed_out=$((timed_out + 1)); fi',
+    `  if [ "$timed_out" -ge ${MAX_TIMED_OUT_CASES} ]; then exit; fi`,
+    '}',
+  ];
   for (const tc of testCases) {
     const base = String(tc.id);
     files[`IN_${base}`] = tc.input;
 
     // /tmp に結果を書き出す
-    scriptLines.push(
-      `/usr/bin/time -v -o /tmp/TIME_${base} script /tmp/${codeFileName} < /tmp/IN_${base} > /tmp/OUT_${base} 2>/tmp/ERR_${base}; echo $? > /tmp/EXIT_${base}`
-    );
+    scriptLines.push(`run_case ${base}`);
   }
 
   files['runner.sh'] = scriptLines.join('\n');
@@ -169,7 +187,7 @@ async function runExecutionBatch(
     container = await docker.createContainer({
       Image: image,
       Cmd: ['sh', '/tmp/runner.sh'],
-      HostConfig: getHostConfig(memoryLimit),
+      HostConfig: getHostConfig(),
       Labels: WORKER_LABEL,
     });
 
@@ -183,7 +201,7 @@ async function runExecutionBatch(
     // 4. 監視
     const waitPromise = container.wait();
     const timeoutPromise = new Promise((resolve) =>
-      setTimeout(() => resolve({ timeout: true }), timeoutMs * testCases.length)
+      setTimeout(() => resolve({ timeout: true }), TOTAL_TIME_LIMIT_MS)
     );
 
     const raceResult: any = await Promise.race([waitPromise, timeoutPromise]);
@@ -197,6 +215,9 @@ async function runExecutionBatch(
     const archiveStream = await container.getArchive({ path: '/tmp' });
     const outputFiles = await extractTar(archiveStream);
 
+    const timedOutCases = testCases.filter((tc) => `TLE_${tc.id}` in outputFiles).length;
+    const stoppedEarly = isTimeout || timedOutCases >= MAX_TIMED_OUT_CASES;
+
     const results: Record<number, DockerResult> = {};
     for (const tc of testCases) {
       const base = String(tc.id);
@@ -208,7 +229,11 @@ async function runExecutionBatch(
 
       let exitCode = parseInt(exitText.trim(), 10);
 
-      if (isTimeout && exitCode === -1) {
+      const reachedCaseLimit = `TLE_${base}` in outputFiles;
+      const notFinished = stoppedEarly && !(`EXIT_${base}` in outputFiles);
+      const timedOut = reachedCaseLimit || notFinished;
+
+      if (timedOut) {
         exitCode = 137;
         stderr = Buffer.concat([stderr, Buffer.from('\nTime Limit Exceeded')]);
       }
@@ -220,7 +245,10 @@ async function runExecutionBatch(
         /Elapsed \(wall clock\) time \(h:mm:ss or m:ss\): (?:(\d+):)?(\d+):([\d.]+)/
       );
 
-      if (userTimeMatch && sysTimeMatch) {
+      if (reachedCaseLimit) {
+        // time も止めているため、計測結果がない
+        durationMs = CASE_TIME_LIMIT_MS;
+      } else if (userTimeMatch && sysTimeMatch) {
         const userTime = parseFloat(userTimeMatch[1]);
         const sysTime = parseFloat(sysTimeMatch[1]);
         durationMs = Math.round((userTime + sysTime) * 1000);
@@ -236,7 +264,8 @@ async function runExecutionBatch(
         stderr,
         exitCode: Number.isNaN(exitCode) ? -1 : exitCode,
         durationMs: Math.max(0, durationMs),
-        timedOut: isTimeout && exitCode === 137,
+        timedOut,
+        skipped: notFinished && !(`OUT_${base}` in outputFiles),
       };
     }
     return results;
@@ -258,16 +287,9 @@ async function runExecutionBatch(
 export async function runCode(
   image: string,
   code: string | Buffer,
-  stdin = '',
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
+  stdin = ''
 ): Promise<DockerResult> {
-  const results = await runExecutionBatch(
-    image,
-    code,
-    [{ id: 0, input: stdin }],
-    timeoutMs,
-    MEMORY_LIMIT
-  );
+  const results = await runExecutionBatch(image, code, [{ id: 0, input: stdin }]);
   return results[0];
 }
 
@@ -277,10 +299,9 @@ export async function runCode(
 export async function runAllTestCasesInSingleContainer(
   image: string,
   code: string | Buffer,
-  testCases: TestCaseWithIO[],
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
+  testCases: TestCaseWithIO[]
 ): Promise<Record<number, DockerResult>> {
-  return await runExecutionBatch(image, code, testCases, timeoutMs, BATCH_MEMORY_LIMIT);
+  return await runExecutionBatch(image, code, testCases);
 }
 
 /**
@@ -290,7 +311,7 @@ export async function runJudgeScript(
   image: string,
   code: string,
   inputJson: any,
-  timeoutMs: number = DEFAULT_TIMEOUT_MS
+  timeoutMs: number = CASE_TIME_LIMIT_MS
 ): Promise<any> {
   const files: Record<string, string> = {
     'judge.src': code,
@@ -303,7 +324,7 @@ export async function runJudgeScript(
     container = await docker.createContainer({
       Image: image,
       Cmd: ['sh', '-c', 'script /tmp/judge.src < /tmp/input.json'],
-      HostConfig: getHostConfig(MEMORY_LIMIT),
+      HostConfig: getHostConfig(),
       Labels: WORKER_LABEL,
     });
 

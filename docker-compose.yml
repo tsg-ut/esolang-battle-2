@@ -79,6 +79,9 @@ services:
       REDIS_HOST: ${REDIS_HOST_INTERNAL}
       REDIS_PORT: ${REDIS_PORT_INTERNAL:-6379}
       DOCKER_HOST: unix:///var/run/docker.sock
+      # worker 1 台が同時に実行する数
+      SUBMISSION_CONCURRENCY: ${SUBMISSION_CONCURRENCY:-1}
+      TEST_CONCURRENCY: ${TEST_CONCURRENCY:-1}
 
   # You can add more worker instances if needed for load balancing
   worker2:
@@ -100,6 +103,9 @@ services:
       REDIS_HOST: ${REDIS_HOST_INTERNAL}
       REDIS_PORT: ${REDIS_PORT_INTERNAL:-6379}
       DOCKER_HOST: unix:///var/run/docker.sock
+      # worker 1 台が同時に実行する数
+      SUBMISSION_CONCURRENCY: ${SUBMISSION_CONCURRENCY:-1}
+      TEST_CONCURRENCY: ${TEST_CONCURRENCY:-1}
 
 volumes:
   db-data:

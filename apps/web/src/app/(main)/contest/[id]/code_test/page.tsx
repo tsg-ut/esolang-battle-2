@@ -9,6 +9,8 @@ import { CodeSubmitForm } from '@/components/submission/CodeSubmitForm';
 import { trpc } from '@/utils/trpc';
 import { App, Button, Popconfirm } from 'antd';
 
+import { CASE_TIME_LIMIT_MS } from '@esolang-battle/common';
+
 export default function CodeTestPage() {
   const params = useParams();
   const contestId = Number(params.id);
@@ -174,6 +176,12 @@ export default function CodeTestPage() {
           {displayResult && (
             <div className="mt-8 space-y-4 border-t pt-8">
               <h3 className="text-xl font-bold text-gray-900">実行結果</h3>
+
+              {displayResult.timedOut && (
+                <p className="font-bold text-red-600">
+                  制限時間 ({CASE_TIME_LIMIT_MS / 1000} 秒) を超えたため、停止しました
+                </p>
+              )}
 
               <div className="grid max-w-sm grid-cols-2 gap-4">
                 <div className="rounded-md bg-gray-100 p-3">
