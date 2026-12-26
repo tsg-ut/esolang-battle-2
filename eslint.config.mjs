@@ -86,6 +86,11 @@ export default tseslint.config(
     },
   },
 
+  // Config for scripts run by Node.js
+  {
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: globals.node },
+  },
   // Config for CommonJS files (config files)
   {
     files: ['**/*.js', '**/*.cjs'],
