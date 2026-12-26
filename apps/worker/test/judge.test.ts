@@ -162,18 +162,19 @@ test('イメージがない言語の提出は IE にし、後の提出の反映�
   expect(await statusOf(fixed)).toBe('AC');
 });
 
-const runningContainerIds = () =>
+const containerIds = (...options: string[]) =>
   execFileSync('docker', [
     'ps',
     '--quiet',
     '--filter',
     'label=com.esolang-battle.container-type=worker-task',
+    ...options,
   ])
     .toString()
     .split('\n')
     .filter(Boolean);
 
-const runningContainers = () => runningContainerIds().length;
+const runningContainers = () => containerIds().length;
 
 test('終了の指示を受けたら、判定を終えてから止まる', async () => {
   const fixture = await createContestFixture();
@@ -214,10 +215,62 @@ test('worker が強制終了したら、判定を自動でやり直す', async (
   const fixture = await createContestFixture();
   const id = await submit(fixture, fixture.red.user.id, `import time;time.sleep(3);${ECHO}`);
   await expect.poll(runningContainers, { timeout: 10_000 }).toBeGreaterThan(0);
-  const abandoned = runningContainerIds();
+  const abandoned = containerIds('--all');
   worker.kill('SIGKILL');
   worker = await startWorker();
   await waitForJudge([id]);
   expect(await statusOf(id)).toBe('AC');
   execFileSync('docker', ['rm', '--force', ...abandoned], { stdio: 'ignore' });
+});
+
+test('ほかのケースの入力と、前のケースが残したものは見えない', async () => {
+  const fixture = await createContestFixture();
+  // 2 件目のケースで、前のケースのファイルが見えるか、ほかの入力が置かれていれば WA になる
+  const code = `import os,subprocess
+x=input()
+seen=os.path.exists('/tmp/left') or os.path.exists('/root/left')
+others=[f for f in os.listdir('/tmp') if f not in ('solution.src','IN','OUT','ERR','TIME')]
+open('/tmp/left','w').close();open('/root/left','w').close()
+os.makedirs('/tmp/dir',exist_ok=True);open('/tmp/dir/OUT','w').write('fake')
+subprocess.Popen(['sleep','60'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+print('leaked' if seen or others else x)`;
+  const id = await submit(fixture, fixture.red.user.id, code);
+  await waitForJudge([id]);
+  const executions = await prisma.execution.findMany({ where: { submissionId: id } });
+  expect(executions.map((e) => Buffer.from(e.stdout ?? []).toString())).toEqual([
+    'sample\n',
+    'hidden\n',
+  ]);
+  expect(await statusOf(id)).toBe('AC');
+});
+
+test('カスタムチェッカーで判定し、スクリプトの不備は IE にする', async () => {
+  const fixture = await createContestFixture();
+  const { problem, python, red } = fixture;
+  const setChecker = (checkerScript: string) =>
+    prisma.problem.update({
+      where: { id: problem.id },
+      data: { checkerType: 'CUSTOM', checkerScript, checkerLanguageId: python.id },
+    });
+
+  await setChecker(`import json,sys
+d=json.load(sys.stdin)
+ok=d['execution']['stdout']=='custom\\n'
+print(json.dumps({'status':'AC' if ok else 'WA','score':1,'message':None}))`);
+  const accepted = await submit(fixture, red.user.id, 'print("custom")');
+  const wrong = await submit(fixture, red.user.id, ECHO);
+  await waitForJudge([accepted, wrong]);
+  expect(await statusOf(accepted)).toBe('AC');
+  expect(await statusOf(wrong)).toBe('WA');
+
+  await setChecker('raise Exception("bug")');
+  const broken = await submit(fixture, red.user.id, 'print("custom")');
+  await waitForJudge([broken]);
+  expect(await statusOf(broken)).toBe('IE');
+
+  // 判定中のまま終わらせる結果は受け付けない
+  await setChecker('print(\'{"status":"WJ","score":0}\')');
+  const pending = await submit(fixture, red.user.id, 'print("custom")');
+  await waitForJudge([pending]);
+  expect(await statusOf(pending)).toBe('IE');
 });

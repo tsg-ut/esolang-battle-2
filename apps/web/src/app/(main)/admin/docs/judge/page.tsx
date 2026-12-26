@@ -168,7 +168,7 @@ export default function JudgeDocsPage() {
         <Title level={5}>Output JSON (stdout)</Title>
         <CodeBlock>
           {`{
-  "status": "AC" | "WA" | "TLE" | "RE" | "WJ",
+  "status": "AC" | "WA" | "TLE" | "RE",
   "score": number, // このケースの獲得点数
   "message": "string" // (任意) 各ケースの表示メッセージ
 }`}
@@ -219,11 +219,16 @@ export default function JudgeDocsPage() {
         <Title level={5}>Output JSON (stdout)</Title>
         <CodeBlock>
           {`{
-  "status": "AC" | "WA" | "TLE" | "RE" | "WJ",
+  "status": "AC" | "WA" | "TLE" | "RE",
   "finalScore": number | null,
   "summaryMessage": "string" // (任意) 提出全体のサマリー
 }`}
         </CodeBlock>
+        <Paragraph>
+          チェッカーか集計のスクリプトが、時間切れになるか、この形式の JSON
+          を出力しなかったときは、提出を IE にします。原因は worker
+          のログに残ります。直した後に再判定してください。
+        </Paragraph>
       </Card>
     </div>
   );
