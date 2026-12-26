@@ -130,7 +130,7 @@ test('サンプル以外のケースは、開催中は管理者にだけ中身�
   });
   const detailFor = async (user: typeof red.user) => {
     const detail = await callerFor(user).getSubmissionDetail({ submissionId: submission.id });
-    return detail!.executions;
+    return detail?.executions ?? [];
   };
 
   const [sample, hidden] = await detailFor(red.user);
