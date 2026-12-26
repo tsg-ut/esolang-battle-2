@@ -2,7 +2,6 @@ import { prisma } from '@esolang-battle/db';
 
 import { submissionQueue } from '../queue';
 
-const CHECK_INTERVAL_MS = 60 * 1000;
 // 提出の保存からキューへの登録までの間にある提出を対象にしない
 const MIN_AGE_MS = 2 * 60 * 1000;
 // 過去のコンテストに残っている提出を勝手に再判定して、結果を変えないようにする
@@ -54,12 +53,4 @@ export async function requeueMissingSubmissions() {
     );
   }
   previouslyMissing = new Set(missing);
-}
-
-export function startRequeueTimer() {
-  setInterval(() => {
-    requeueMissingSubmissions().catch((err) =>
-      console.error('Failed to requeue missing submissions:', err)
-    );
-  }, CHECK_INTERVAL_MS);
 }

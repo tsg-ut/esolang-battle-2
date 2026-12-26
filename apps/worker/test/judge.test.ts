@@ -1,5 +1,6 @@
 import { Queue } from 'bullmq';
-import { ChildProcess, spawn } from 'node:child_process';
+import { ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 
 import { REDIS_CONFIG } from '@esolang-battle/common';
@@ -159,4 +160,64 @@ test('イメージがない言語の提出は IE にし、後の提出の反映�
   await waitForJudge([fixed]);
   await waitForBoard(board.id, fixed);
   expect(await statusOf(fixed)).toBe('AC');
+});
+
+const runningContainerIds = () =>
+  execFileSync('docker', [
+    'ps',
+    '--quiet',
+    '--filter',
+    'label=com.esolang-battle.container-type=worker-task',
+  ])
+    .toString()
+    .split('\n')
+    .filter(Boolean);
+
+const runningContainers = () => runningContainerIds().length;
+
+test('終了の指示を受けたら、判定を終えてから止まる', async () => {
+  const fixture = await createContestFixture();
+  worker.kill('SIGKILL');
+  const stopping = await startWorker();
+  const running = await submit(fixture, fixture.red.user.id, `import time;time.sleep(2);${ECHO}`);
+  await expect.poll(runningContainers, { timeout: 10_000 }).toBeGreaterThan(0);
+
+  const exited = once(stopping, 'exit');
+  stopping.kill('SIGTERM');
+  const waiting = await submit(fixture, fixture.blue.user.id, ECHO);
+  expect(await exited).toEqual([0, null]);
+
+  expect(await statusOf(running)).toBe('AC');
+  // 終了の指示の後に来た提出は受け取らず、次の worker に残す
+  expect(await statusOf(waiting)).toBe('WJ');
+  expect(await prisma.executionMetric.count({ where: { submissionId: running } })).toBe(1);
+
+  worker = await startWorker();
+  await waitForJudge([waiting]);
+  await waitForBoard(fixture.board.id, waiting);
+});
+
+test('worker が起動しても、ほかの worker の判定を止めない', async () => {
+  const fixture = await createContestFixture();
+  const id = await submit(fixture, fixture.red.user.id, `import time;time.sleep(2);${ECHO}`);
+  await expect.poll(runningContainers, { timeout: 10_000 }).toBeGreaterThan(0);
+  const another = await startWorker();
+  await waitForJudge([id]);
+  another.kill('SIGKILL');
+
+  expect(await statusOf(id)).toBe('AC');
+  // やり直していないこと
+  expect(await prisma.executionMetric.count({ where: { submissionId: id } })).toBe(1);
+});
+
+test('worker が強制終了したら、判定を自動でやり直す', async () => {
+  const fixture = await createContestFixture();
+  const id = await submit(fixture, fixture.red.user.id, `import time;time.sleep(3);${ECHO}`);
+  await expect.poll(runningContainers, { timeout: 10_000 }).toBeGreaterThan(0);
+  const abandoned = runningContainerIds();
+  worker.kill('SIGKILL');
+  worker = await startWorker();
+  await waitForJudge([id]);
+  expect(await statusOf(id)).toBe('AC');
+  execFileSync('docker', ['rm', '--force', ...abandoned], { stdio: 'ignore' });
 });
