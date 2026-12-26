@@ -50,3 +50,12 @@ export const DEFAULT_JOB_OPTIONS = {
     count: 500,
   },
 };
+
+// 新しく設定するパスワードの長さ。これより短い設定済みのパスワードでもログインはできる
+export const MIN_PASSWORD_LENGTH = 10;
+
+// 同じメールアドレスか IP アドレスからのログインの失敗が、この時間にこの回数へ達したら、同じ時間だけ止める
+export const LOGIN_ATTEMPT_LIMIT = 10;
+export const LOGIN_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+// ログインを止めているときに、認証の処理から画面へ渡すエラー
+export const LOGIN_BLOCKED_ERROR = 'LoginBlocked';

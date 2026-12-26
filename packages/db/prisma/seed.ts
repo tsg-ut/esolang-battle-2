@@ -15,6 +15,8 @@ const prisma = new PrismaClient({
 
 // 以前の .env.example に載っていた値。公開されているため使わせない
 const PUBLISHED_ADMIN_PASSWORD = 'admin-password';
+// 画面から設定するときの長さ (packages/common の MIN_PASSWORD_LENGTH) に合わせる
+const MIN_PASSWORD_LENGTH = 10;
 
 /**
  * 管理者が 1 人もいないときだけ、環境変数の値で最初の管理者を作成する
@@ -33,6 +35,10 @@ async function ensureInitialAdmin() {
   }
   if (password === PUBLISHED_ADMIN_PASSWORD) {
     throw new Error('ADMIN_PASSWORD is a published example value. Set a different password.');
+  }
+
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(`ADMIN_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
 
   // 登録は誰でもできるため、同じメールアドレスの一般ユーザーを管理者に昇格させない

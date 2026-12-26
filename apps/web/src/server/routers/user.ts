@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import {
   MAX_AVATAR_DATA_URL_LENGTH,
+  newPasswordSchema,
   parseAvatarDataUrl,
   registerSchema,
 } from '@esolang-battle/common';
@@ -72,7 +73,7 @@ export const userRouter = router({
     .input(
       z.object({
         currentPassword: z.string().optional(),
-        newPassword: z.string().min(4),
+        newPassword: newPasswordSchema,
       })
     )
     .mutation(async ({ ctx, input }) => {

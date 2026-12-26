@@ -9,6 +9,7 @@ import {
   MAX_CODE_SIZE,
   listInContestSchema,
   listProblemsSchema,
+  newPasswordSchema,
   updateUserTeamSchema,
   upsertContestSchema,
   upsertLanguageSchema,
@@ -58,7 +59,7 @@ export const adminRouter = router({
       z.object({
         email: z.email(),
         name: z.string(),
-        password: z.string(),
+        password: newPasswordSchema,
         isAdmin: z.boolean(),
       })
     )
@@ -77,7 +78,7 @@ export const adminRouter = router({
         email: z.email().optional(),
         name: z.string().optional(),
         isAdmin: z.boolean().optional(),
-        password: z.string().optional(),
+        password: newPasswordSchema.optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {

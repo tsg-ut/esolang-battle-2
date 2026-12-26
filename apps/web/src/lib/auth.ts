@@ -3,9 +3,10 @@ import type { AdapterAccount } from 'next-auth/adapters';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import SlackProvider from 'next-auth/providers/slack';
 
+import { getClientAddress, startLoginAttempt } from '@/server/function/loginLimit';
 import { PrismaAdapter } from '@auth/prisma-adapter';
 
-import { TeamInfo } from '@esolang-battle/common';
+import { LOGIN_BLOCKED_ERROR, TeamInfo } from '@esolang-battle/common';
 import { prisma, verifyUserLogin } from '@esolang-battle/db';
 
 declare module 'next-auth' {
@@ -72,12 +73,20 @@ export const authOptions: NextAuthOptions = {
         email: { label: 'Email', type: 'text' },
         password: { label: 'Password', type: 'password' },
       },
-      async authorize(credentials) {
+      async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) return null;
+
+        const attempt = await startLoginAttempt(
+          credentials.email,
+          getClientAddress(req.headers?.['x-forwarded-for'])
+        );
+        // next-auth は、投げた例外の message をログイン画面へ渡す
+        if (!attempt) throw new Error(LOGIN_BLOCKED_ERROR);
 
         try {
           const user = await verifyUserLogin(prisma, credentials.email, credentials.password);
           if (user) {
+            await attempt.succeed();
             return {
               id: user.id,
               name: user.name,

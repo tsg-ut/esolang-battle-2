@@ -3,6 +3,8 @@
 import { Create, useForm, useSelect } from '@refinedev/antd';
 import { Checkbox, Form, Input, Select } from 'antd';
 
+import { MIN_PASSWORD_LENGTH } from '@esolang-battle/common';
+
 export default function UserCreate() {
   const { formProps, saveButtonProps } = useForm();
 
@@ -37,7 +39,13 @@ export default function UserCreate() {
         <Form.Item
           label="Password"
           name="password"
-          rules={[{ required: true, message: 'Please input password' }]}
+          rules={[
+            { required: true, message: 'Please input password' },
+            {
+              min: MIN_PASSWORD_LENGTH,
+              message: `パスワードは ${MIN_PASSWORD_LENGTH} 文字以上にしてください`,
+            },
+          ]}
         >
           <Input.Password placeholder="Enter initial password" />
         </Form.Item>
