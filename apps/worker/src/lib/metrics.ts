@@ -2,6 +2,8 @@ import { Job } from 'bullmq';
 
 import { prisma } from '@esolang-battle/db';
 
+import { runInBackground } from './background';
+
 type MetricTarget =
   | { kind: 'SUBMISSION'; submissionId: number }
   | { kind: 'TEST'; languageId: number };
@@ -18,13 +20,14 @@ export async function withMetric<T extends { timedOut: boolean }>(
   const startedAt = new Date();
   // 記録の完了を待つと、その分だけ結果が遅れるため待たない
   const record = (timedOut: boolean, failed: boolean) => {
-    saveMetric(target, {
+    const timing = {
       queuedAt: new Date(job.timestamp),
       startedAt,
       finishedAt: new Date(),
       timedOut,
       failed,
-    }).catch((err) => console.error(`Failed to record the metric of job ${job.id}:`, err));
+    };
+    runInBackground(`record the metric of job ${job.id}`, saveMetric(target, timing));
   };
 
   try {

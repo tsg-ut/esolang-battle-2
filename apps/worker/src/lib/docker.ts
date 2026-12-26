@@ -117,26 +117,43 @@ const getHostConfig = (): Docker.HostConfig => ({
   NetworkMode: 'none',
 });
 
+// 実行の制限時間を過ぎても残っているコンテナは、worker が途中で止まって消せなかったもの
+const MAX_CONTAINER_AGE_MS = TOTAL_TIME_LIMIT_MS + 3 * 60 * 1000;
+
 /**
- * 以前のセッションで残ってしまったコンテナを掃除する
+ * 消されずに残ったコンテナを掃除する。ほかの worker が実行中のものは消さない
  */
 export async function cleanupOldContainers() {
+  const containers = await docker.listContainers({
+    all: true,
+    filters: JSON.stringify({ label: ['com.esolang-battle.container-type=worker-task'] }),
+  });
+  for (const { Id, Created } of containers) {
+    if (Date.now() - Created * 1000 < MAX_CONTAINER_AGE_MS) continue;
+    console.log(`Cleaning up old container: ${Id}`);
+    await docker
+      .getContainer(Id)
+      .remove({ force: true })
+      .catch((err) => console.error(`Failed to remove container ${Id}:`, err));
+  }
+}
+
+/**
+ * コンテナの終了を待つ。制限時間を超えたら止めて true を返す
+ */
+async function waitWithTimeout(container: Docker.Container, timeoutMs: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<true>((resolve) => {
+    timer = setTimeout(() => resolve(true), timeoutMs);
+  });
   try {
-    const containers = await docker.listContainers({
-      all: true,
-      filters: JSON.stringify({ label: ['com.esolang-battle.container-type=worker-task'] }),
-    });
-    for (const containerInfo of containers) {
-      console.log(`Cleaning up old container: ${containerInfo.Id}`);
-      try {
-        const container = docker.getContainer(containerInfo.Id);
-        await container.remove({ force: true });
-      } catch (err) {
-        console.error(`Failed to remove container ${containerInfo.Id}:`, err);
-      }
+    const timedOut = await Promise.race([container.wait().then(() => false), timeout]);
+    if (timedOut) {
+      await container.kill().catch((err) => console.error('Failed to kill container:', err));
     }
-  } catch (err) {
-    console.error('Failed to list containers for cleanup:', err);
+    return timedOut;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -199,17 +216,7 @@ async function runExecutionBatch(
     await container.start();
 
     // 4. 監視
-    const waitPromise = container.wait();
-    const timeoutPromise = new Promise((resolve) =>
-      setTimeout(() => resolve({ timeout: true }), TOTAL_TIME_LIMIT_MS)
-    );
-
-    const raceResult: any = await Promise.race([waitPromise, timeoutPromise]);
-    const isTimeout = !!(raceResult && raceResult.timeout);
-
-    if (isTimeout) {
-      await container.kill().catch((err) => console.error('Failed to kill container:', err));
-    }
+    const isTimeout = await waitWithTimeout(container, TOTAL_TIME_LIMIT_MS);
 
     // 5. 結果回収 (/tmp から取得)
     const archiveStream = await container.getArchive({ path: '/tmp' });
@@ -331,17 +338,7 @@ export async function runJudgeScript(
     await container.putArchive(tarBuffer, { path: '/tmp' });
     await container.start();
 
-    const waitPromise = container.wait();
-    const timeoutPromise = new Promise((resolve) =>
-      setTimeout(() => resolve({ timeout: true }), timeoutMs)
-    );
-
-    const raceResult: any = await Promise.race([waitPromise, timeoutPromise]);
-    const isTimeout = !!(raceResult && raceResult.timeout);
-
-    if (isTimeout) {
-      await container.kill().catch((err) => console.error('Failed to kill judge container:', err));
-    }
+    const isTimeout = await waitWithTimeout(container, timeoutMs);
 
     const logs = await container.logs({ stdout: true, stderr: true });
     const output = decodeDockerLogs(logs);

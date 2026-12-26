@@ -17,6 +17,10 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # 判定待ちのキューを、再起動やサーバーの停止で失わないようにディスクに残す
+    command: redis-server --appendonly yes --appendfsync everysec
+    volumes:
+      - redis-data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -65,6 +69,8 @@ services:
       context: .
       target: worker
     restart: unless-stopped
+    # 実行中の判定が終わるのを待つ (worker 側の上限は 150 秒)
+    stop_grace_period: 160s
     depends_on:
       db:
         condition: service_healthy
@@ -89,6 +95,8 @@ services:
       context: .
       target: worker
     restart: unless-stopped
+    # 実行中の判定が終わるのを待つ (worker 側の上限は 150 秒)
+    stop_grace_period: 160s
     depends_on:
       db:
         condition: service_healthy
@@ -109,3 +117,4 @@ services:
 
 volumes:
   db-data:
+  redis-data:
