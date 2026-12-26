@@ -280,6 +280,21 @@ model ExecutionMetric {
   @@index([submissionId])
 }
 
+/// One change made from the admin screen. Rows are kept after the admin or the target is deleted,
+/// so there are no relations
+model AdminLog {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  adminId   String
+  adminName String?
+  action    String   /// Name of the API, e.g. adminDeleteSubmission
+  input     Json     /// Secrets are masked and large values are shortened
+  resultId  String?  /// ID of the created or changed row
+  succeeded Boolean? /// Null if the server stopped before the action finished
+
+  @@index([createdAt])
+}
+
 /// Status of execution (e.g. AC/WA/TLE etc.)
 enum ExecutionStatus {
   AC

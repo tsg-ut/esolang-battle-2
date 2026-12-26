@@ -30,6 +30,24 @@ import { submissionQueue } from '../queue';
 import { adminProcedure, router } from '../trpc';
 
 export const adminRouter = router({
+  // Logs
+  adminGetLogs: adminProcedure
+    .input(z.object({ page: z.number().int().min(1), pageSize: z.number().int().min(1).max(100) }))
+    .query(async ({ ctx, input }) => {
+      const [items, total] = await Promise.all([
+        ctx.prisma.adminLog.findMany({
+          orderBy: { id: 'desc' },
+          skip: (input.page - 1) * input.pageSize,
+          take: input.pageSize,
+        }),
+        ctx.prisma.adminLog.count(),
+      ]);
+      return {
+        items: items.map((item) => ({ ...item, input: JSON.stringify(item.input) })),
+        total,
+      };
+    }),
+
   // Users
   adminGetUsers: adminProcedure.query(async ({ ctx }) => {
     return await ctx.prisma.user.findMany({

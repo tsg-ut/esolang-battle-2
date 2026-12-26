@@ -6,6 +6,8 @@ import { OpenApiMeta } from 'trpc-to-openapi';
 
 import { prisma } from '@esolang-battle/db';
 
+import { getResultId, toLoggedInput } from './function/adminLog';
+
 export const createContext = async (opts: { req: Request }) => {
   // 1. Session based authentication (for browser)
   const session = await getServerSession(authOptions);
@@ -76,9 +78,32 @@ export const protectedProcedure = t.procedure.use(({ ctx, next }) => {
   });
 });
 
-export const adminProcedure = protectedProcedure.use(({ ctx, next }) => {
-  if (!ctx.user.isAdmin) {
-    throw new TRPCError({ code: 'FORBIDDEN' });
-  }
-  return next();
-});
+export const adminProcedure = protectedProcedure
+  .use(({ ctx, next }) => {
+    if (!ctx.user.isAdmin) {
+      throw new TRPCError({ code: 'FORBIDDEN' });
+    }
+    return next();
+  })
+  .use(async ({ ctx, type, path, getRawInput, next }) => {
+    if (type !== 'mutation') return next();
+
+    // 記録のない操作が残らないように、実行する前に書き込む。書き込めなければ操作もしない
+    const { id } = await ctx.prisma.adminLog.create({
+      data: {
+        adminId: ctx.user.id,
+        adminName: ctx.user.name,
+        action: path,
+        input: toLoggedInput(await getRawInput()),
+      },
+    });
+    const result = await next();
+    await ctx.prisma.adminLog
+      .update({
+        where: { id },
+        data: { succeeded: result.ok, resultId: result.ok ? getResultId(result.data) : null },
+      })
+      // 操作は終わっているため、失敗として返さない
+      .catch((err) => console.error(`Failed to update admin log ${id}:`, err));
+    return result;
+  });
