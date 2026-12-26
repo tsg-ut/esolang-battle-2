@@ -1,6 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 
-import { PrismaClient } from '../../prisma/generated/client/index';
+import type { PrismaClient } from '../client';
 
 export type GetSubmissionsFilter = {
   userId?: string;

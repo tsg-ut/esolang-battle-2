@@ -33,7 +33,7 @@ export const adminRouter = router({
   adminGetUsers: adminProcedure.query(async ({ ctx }) => {
     return await ctx.prisma.user.findMany({
       orderBy: { id: 'asc' },
-      include: { teams: true },
+      select: { id: true, name: true, isAdmin: true, teams: true },
     });
   }),
   adminGetUser: adminProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
@@ -93,6 +93,7 @@ export const adminRouter = router({
           ...data,
           password: passwordHash,
         },
+        select: { id: true, name: true, isAdmin: true },
       });
     }),
   adminUpdateUserTeam: adminProcedure
@@ -117,7 +118,10 @@ export const adminRouter = router({
   adminDeleteUser: adminProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.user.delete({ where: { id: input.id } });
+      return await ctx.prisma.user.delete({
+        where: { id: input.id },
+        select: { id: true },
+      });
     }),
   adminDeleteUsers: adminProcedure
     .input(z.object({ ids: z.array(z.string()) }))
@@ -172,7 +176,7 @@ export const adminRouter = router({
   adminGetTeam: adminProcedure.input(z.object({ id: z.number() })).query(async ({ ctx, input }) => {
     const team = await ctx.prisma.team.findUnique({
       where: { id: input.id },
-      include: { contest: true, users: true },
+      include: { contest: true, users: { select: { id: true, name: true } } },
     });
     if (!team) throw new Error('Team not found');
     return {
@@ -450,7 +454,7 @@ export const adminRouter = router({
       include: {
         problem: { include: { contest: true } },
         language: true,
-        user: true,
+        user: { select: { id: true, name: true } },
       },
     });
     return subs.map((s) => ({
@@ -470,7 +474,7 @@ export const adminRouter = router({
         include: {
           problem: { include: { contest: true } },
           language: true,
-          user: true,
+          user: { select: { id: true, name: true } },
         },
       });
       if (!sub) throw new Error('Submission not found');
@@ -549,7 +553,7 @@ export const adminRouter = router({
   adminGetApiTokens: adminProcedure.query(async ({ ctx }) => {
     const tokens = await ctx.prisma.apiToken.findMany({
       orderBy: { createdAt: 'desc' },
-      include: { user: true },
+      include: { user: { select: { id: true, name: true } } },
     });
     return tokens.map((t) => ({
       ...t,

@@ -22,20 +22,22 @@ export const userRouter = router({
   getMeFull: protectedProcedure.query(async ({ ctx }) => {
     const user = await ctx.prisma.user.findUnique({
       where: { id: ctx.user.id },
-      include: {
-        accounts: true,
-        teams: {
-          include: {
-            contest: true,
-          },
-        },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        image: true,
+        providerImage: true,
+        password: true,
+        accounts: { select: { provider: true } },
       },
     });
     if (!user) return null;
+    const { password, ...rest } = user;
     return {
-      ...user,
+      ...rest,
       image: getAvatarUrl(user.id, !!user.image),
-      hasPassword: !!user.password,
+      hasPassword: !!password,
     };
   }),
   updateMe: protectedProcedure
@@ -60,10 +62,11 @@ export const userRouter = router({
         }
       }
 
-      return await ctx.prisma.user.update({
+      await ctx.prisma.user.update({
         where: { id: ctx.user.id },
         data: input,
       });
+      return { success: true };
     }),
   updatePassword: protectedProcedure
     .input(
@@ -103,10 +106,11 @@ export const userRouter = router({
       select: { providerImage: true },
     });
     if (!user?.providerImage) throw new Error('Provider image not found');
-    return await ctx.prisma.user.update({
+    await ctx.prisma.user.update({
       where: { id: ctx.user.id },
       data: { image: user.providerImage },
     });
+    return { success: true };
   }),
   register: publicProcedure.input(registerSchema).mutation(async ({ ctx, input }) => {
     return await registerUser(ctx.prisma, input.email, input.name, input.password);
@@ -122,6 +126,8 @@ export const userRouter = router({
           image: true,
           createdAt: true,
           teams: {
+            // 非公開のコンテストは、コンテスト一覧と同じように管理者以外に見せない
+            where: ctx.user?.isAdmin ? {} : { contest: { isPublic: true } },
             include: {
               contest: true,
             },

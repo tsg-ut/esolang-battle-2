@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 
 import type { UserInfo } from '@esolang-battle/common';
 
-import { PrismaClient } from '../prisma/generated/client/index';
+import type { PrismaClient } from './client';
 
 export async function verifyUserLogin(
   prisma: PrismaClient,
@@ -12,6 +12,7 @@ export async function verifyUserLogin(
   const user = await prisma.user.findUnique({
     where: { email },
     include: { teams: true },
+    omit: { password: false },
   });
 
   if (!user || !user.password) return null;

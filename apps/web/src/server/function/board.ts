@@ -1,5 +1,5 @@
 import { getBoardEngine } from '@esolang-battle/common';
-import { PrismaClient } from '@esolang-battle/db';
+import type { PrismaClient } from '@esolang-battle/db';
 
 import { boardUpdateQueue } from '../queue';
 
