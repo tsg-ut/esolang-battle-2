@@ -77,6 +77,9 @@ export default tseslint.config(
       ...nextPlugin.configs.recommended.rules,
       ...nextPlugin.configs['core-web-vitals'].rules,
       ...jsxA11yPlugin.configs.recommended.rules,
+      // 既存の画面に残っている。直すと表示の動きが変わるため、変更するときに 1 つずつ直す
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/preserve-manual-memoization': 'warn',
       'react/react-in-jsx-scope': 'off',
       'react/prop-types': 'off',
       '@next/next/no-html-link-for-pages': 'off',

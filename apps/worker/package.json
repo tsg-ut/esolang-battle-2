@@ -13,12 +13,16 @@
   "dependencies": {
     "@esolang-battle/common": "workspace:*",
     "@esolang-battle/db": "workspace:*",
+    "@prisma/adapter-pg": "^7.8.0",
+    "@prisma/client-runtime-utils": "^7.8.0",
+    "bcryptjs": "^3.0.3",
     "bullmq": "^5.74.1",
     "dockerode": "^5.0.0",
     "dotenv": "^17.4.2",
     "ioredis": "^5.10.1",
     "pg": "^8.20.0",
-    "tar-stream": "^3.1.8"
+    "tar-stream": "^3.1.8",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/dockerode": "^4.0.1",
