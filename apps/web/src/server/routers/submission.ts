@@ -57,21 +57,14 @@ async function listSubmissions(
     const isAdmin = !!ctx.user.isAdmin;
 
     if (!isAdmin && !isOver) {
-      // コンテスト中は自チームの提出のみ表示
+      // コンテスト中は自チームの提出のみ表示。チームに所属していない人には自分の提出だけを見せる
       const myTeam = ctx.user.teams.find((t: any) => t.contestId === contestId);
-      const myTeamId = myTeam?.id;
 
-      if (filter.teamId) {
-        if (filter.teamId !== myTeamId) {
-          filter.teamId = myTeamId ?? -1;
-        }
-      } else if (filter.userId) {
-        if (filter.userId !== ctx.user.id) {
-          filter.userId = ctx.user.id;
-        }
+      if (myTeam && (filter.teamId || !filter.userId)) {
+        filter.teamId = myTeam.id;
       } else {
-        // フィルタがない場合は自チームに制限
-        filter.teamId = myTeamId ?? -1;
+        filter.teamId = undefined;
+        filter.userId = ctx.user.id;
       }
     }
   }
@@ -226,18 +219,32 @@ export const submissionRouter = router({
       });
     }
 
-    // 2. コンテスト期間のチェック
-    // 開始前の提出は拒否する (管理者はテストのため許可)。終了後の提出は受け付けるが、
-    // 盤面・順位表には反映されないため、時間内かどうかを返してクライアントで通知する
+    // 2. 提出できる条件のチェック
+    // 非公開・開始前のコンテストには提出できない (管理者はテストのため許可)。終了後の提出と、
+    // チームに所属していない人の提出は受け付けるが、盤面・順位表には反映されない
     const problem = await ctx.prisma.problem.findUnique({
       where: { id: input.problemId },
-      select: { contest: { select: { id: true, startAt: true, endAt: true } } },
+      select: {
+        contest: { select: { id: true, startAt: true, endAt: true } },
+        acceptedLanguages: { select: { id: true } },
+      },
     });
     if (!problem) {
       throw new TRPCError({ code: 'NOT_FOUND', message: 'Problem not found' });
     }
-    if (!ctx.user.isAdmin && new Date() < problem.contest.startAt) {
-      throw new TRPCError({ code: 'FORBIDDEN', message: 'コンテストはまだ開始していません' });
+    await ensureContestAccess(ctx.prisma, problem.contest.id, ctx.user);
+
+    // 言語を指定していない問題では、すべての言語を使える
+    const { acceptedLanguages } = problem;
+    const isAcceptedLanguage =
+      acceptedLanguages.length > 0
+        ? acceptedLanguages.some(({ id }) => id === input.languageId)
+        : (await ctx.prisma.language.count({ where: { id: input.languageId } })) > 0;
+    if (!isAcceptedLanguage) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: 'この問題では選択した言語を使えません',
+      });
     }
 
     const slotId = await acquireExecutionSlot('submission', ctx.user.id);

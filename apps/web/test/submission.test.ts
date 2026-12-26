@@ -2,7 +2,11 @@ import { afterAll, beforeEach, expect, test } from 'vitest';
 
 import { prisma } from '@esolang-battle/db';
 
-import { createContestFixture, resetDatabase } from '../../../packages/db/test/fixtures';
+import {
+  createContestFixture,
+  createUser,
+  resetDatabase,
+} from '../../../packages/db/test/fixtures';
 import { connection, submissionQueue, testQueue, testQueueEvents } from '../src/server/queue';
 import { callerFor } from './caller';
 
@@ -43,10 +47,59 @@ test('1 人が同時に提出できるのは 1 件まで', async () => {
   await callerFor(blue.user).submitCode(input);
 });
 
-test('開始前は提出できない', async () => {
-  const { python, problem, red } = await createContestFixture({ period: 'before' });
-  await expect(
-    callerFor(red.user).submitCode({ code: '1', languageId: python.id, problemId: problem.id })
-  ).rejects.toMatchObject({ code: expect.stringMatching(/FORBIDDEN|NOT_FOUND/) });
-  expect(await prisma.submission.count()).toBe(0);
+test.each([{ period: 'before' as const }, { isPublic: false }])(
+  '開始前と非公開のコンテストには、管理者だけが提出できる: %o',
+  async (options) => {
+    const { python, problem, red } = await createContestFixture(options);
+    const input = { code: '1', languageId: python.id, problemId: problem.id };
+    await expect(callerFor(red.user).submitCode(input)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await prisma.submission.count()).toBe(0);
+
+    await callerFor(await createUser('admin', [], true)).submitCode(input);
+  }
+);
+
+test('問題で使えない言語では提出できない', async () => {
+  const { python, other, problem, red } = await createContestFixture();
+  const submitWith = (languageId: number) =>
+    callerFor(red.user).submitCode({ code: '1', languageId, problemId: problem.id });
+  await expect(submitWith(other.id)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+  // 言語を指定していない問題では、登録されているすべての言語を使える
+  await prisma.problem.update({
+    where: { id: problem.id },
+    data: { acceptedLanguages: { set: [] } },
+  });
+  await expect(submitWith(python.id + other.id)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await submitWith(other.id);
+});
+
+test('終了後の提出は受け付け、時間外として返す', async () => {
+  const { python, problem, red } = await createContestFixture({ period: 'over' });
+  const result = await callerFor(red.user).submitCode({
+    code: '1',
+    languageId: python.id,
+    problemId: problem.id,
+  });
+  expect(result.inTime).toBe(false);
+});
+
+test('チームに所属していなくても提出でき、開催中は自分の提出だけが見える', async () => {
+  const { contest, python, problem, red } = await createContestFixture();
+  const input = { code: '1', languageId: python.id, problemId: problem.id };
+  const guest = await createUser('guest');
+  const guestSubmission = await callerFor(guest).submitCode(input);
+  const redSubmission = await callerFor(red.user).submitCode(input);
+
+  const list = async (user: typeof guest | typeof red.user, filter = {}) => {
+    const { items } = await callerFor(user).getSubmissions({ contestId: contest.id, ...filter });
+    return items.map(({ id }) => id);
+  };
+  expect(await list(guest)).toEqual([guestSubmission.id]);
+  expect(await list(guest, { teamId: red.team.id })).toEqual([guestSubmission.id]);
+  expect(await list(guest, { userId: red.user.id })).toEqual([guestSubmission.id]);
+  expect(await list(red.user)).toEqual([redSubmission.id]);
+  expect(await list(red.user, { userId: guest.id })).toEqual([redSubmission.id]);
 });
