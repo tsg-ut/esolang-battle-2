@@ -9,7 +9,15 @@ export async function resetDatabase() {
     SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
   `;
   const list = tables.map(({ tablename }) => `"${tablename}"`).join(', ');
-  await prisma.$executeRawUnsafe(`TRUNCATE ${list} RESTART IDENTITY CASCADE`);
+  // 前のテストの worker がまだ書き込んでいると、デッドロックで失敗することがある
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await prisma.$executeRawUnsafe(`TRUNCATE ${list} RESTART IDENTITY CASCADE`);
+      return;
+    } catch (err) {
+      if (attempt >= 5 || !String(err).includes('40P01')) throw err;
+    }
+  }
 }
 
 const HOUR_MS = 60 * 60 * 1000;
