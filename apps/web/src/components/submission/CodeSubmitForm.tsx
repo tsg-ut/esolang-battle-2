@@ -187,7 +187,7 @@ export const CodeSubmitForm: React.FC<CodeSubmitFormProps> = ({
 
       <div>
         <div className="mb-2 flex items-center justify-between">
-          <label className="block text-sm font-medium text-gray-700">ソースコード</label>
+          <span className="block text-sm font-medium text-gray-700">ソースコード</span>
           {fileName && (
             <Tag
               color="blue"

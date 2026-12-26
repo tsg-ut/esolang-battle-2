@@ -2,15 +2,20 @@ name: Check
 
 on:
   push:
-    branches: [main]
+    branches: [main, reliability]
   pull_request:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   type-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -24,3 +29,48 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm run check:types
+
+      - run: pnpm run lint
+
+      - run: pnpm run check-format
+
+      - run: pnpm test
+
+  # 提出から判定、盤面への反映までを、実際の DB、Redis、コンテナで確認する
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm test:integration
+
+  docker-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        target: [web, worker, migration]
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: docker build --target ${{ matrix.target }} --tag check-${{ matrix.target }} .
+
+      # 依存の不足など、起動してすぐに失敗する問題を見つける
+      - if: matrix.target == 'worker'
+        run: |
+          docker run --rm --entrypoint node check-worker --input-type=module --eval "
+            const source = (await import('node:fs')).readFileSync('dist/index.js', 'utf8');
+            const names = new Set([...source.matchAll(/^import .*?['\"]([^.'\"][^'\"]*)['\"];?$/gm)].map((m) => m[1]));
+            for (const name of names) await import(name);
+            console.log([...names].join(', '));
+          "
