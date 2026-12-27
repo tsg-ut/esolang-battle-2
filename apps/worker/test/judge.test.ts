@@ -200,6 +200,7 @@ test('言語のイメージの版を固定し、固定した版で判定する',
   expect(await imageOf(python.id)).toBe(pinned);
 });
 
+// 時間切れになる提出を 4 回実行するため、Modal では既定の 90 秒に収まらない
 test('同じ提出を再判定しても、同じ結果になる', async () => {
   const fixture = await createContestFixture();
   const user = fixture.red.user.id;
@@ -253,7 +254,7 @@ test('同じ提出を再判定しても、同じ結果になる', async () => {
   expect(different.stdout).toContain(`時間切れによる違い: 提出 ${ids[3]} `);
   expect(different.stdout).toContain('同じ 2 件、違い 1 件、時間切れによる違い 1 件');
   expect(different.status).toBe(1);
-});
+}, 240_000);
 
 const containerIds = (...options: string[]) =>
   execFileSync('docker', [
