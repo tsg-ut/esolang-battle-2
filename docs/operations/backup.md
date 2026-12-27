@@ -8,7 +8,7 @@
 
 ## 設定する
 
-`crontab -e` で追加します。`/path/to` は、リポジトリの場所に変えます。
+`crontab -e` で追加します。Docker の操作に `sudo` が必要なサーバーでは、`sudo crontab -e` を使います。`/path/to` は、リポジトリの場所に変えます。
 
 ```
 */10 * * * * cd /path/to/esolang-battle-2 && scripts/backup.sh --if-due >> backups/cron.log 2>&1
