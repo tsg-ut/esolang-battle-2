@@ -19,21 +19,25 @@ import { ExecutionResult, JudgeScriptError } from '../lib/execution';
 import { runAllTestCases, runJudgeScript } from '../lib/runner';
 import { boardUpdateQueue } from '../queue.js';
 
-export async function processSubmission(submissionId: number): Promise<{ timedOut: boolean }> {
-  const submission = await prisma.submission.findUnique({
-    where: { id: submissionId },
+const judgeInclude = {
+  language: true,
+  problem: {
     include: {
-      language: true,
-      problem: {
-        include: {
-          testCases: { orderBy: { id: 'asc' }, include: { checkerLanguage: true } },
-          contest: true,
-          checkerLanguage: true,
-          aggregatorLanguage: true,
-        },
-      },
+      testCases: { orderBy: { id: 'asc' }, include: { checkerLanguage: true } },
+      contest: true,
+      checkerLanguage: true,
+      aggregatorLanguage: true,
     },
-  });
+  },
+} satisfies Prisma.SubmissionInclude;
+type SubmissionWithProblem = Prisma.SubmissionGetPayload<{ include: typeof judgeInclude }>;
+
+export async function findSubmissionToJudge(id: number): Promise<SubmissionWithProblem | null> {
+  return await prisma.submission.findUnique({ where: { id }, include: judgeInclude });
+}
+
+export async function processSubmission(submissionId: number): Promise<{ timedOut: boolean }> {
+  const submission = await findSubmissionToJudge(submissionId);
 
   if (!submission || !submission.problem) return { timedOut: false };
 
@@ -42,12 +46,59 @@ export async function processSubmission(submissionId: number): Promise<{ timedOu
     where: { submissionId: submission.id },
   });
 
+  const { problem } = submission;
+  console.log(`[Judge] Processing submission ${submissionId} for problem ${problem.id}`);
+
+  let timedOut = false;
+  const finalResult = await judge(submission, async (testCaseId, execResult, checkerResult) => {
+    timedOut ||= execResult.timedOut;
+    // DBに実行詳細を保存
+    await prisma.execution.create({
+      data: {
+        testcase: { connect: { id: testCaseId } },
+        submission: { connect: { id: submission.id } },
+        status: checkerResult.status,
+        stdout: new Uint8Array(execResult.stdout),
+        stderr: new Uint8Array(execResult.stderr),
+        message: checkerResult.message,
+        executionTime: execResult.durationMs,
+        executedAt: new Date(),
+      },
+    });
+  });
+
+  // 最終結果の保存
+  const reflected = await isReflectedOnBoard(submission, problem.contest);
+  await prisma.submission.update({
+    where: { id: submission.id },
+    data: {
+      score: finalResult.finalScore,
+      status: finalResult.status,
+      message: finalResult.summaryMessage,
+    },
+  });
+
+  // 4. ボード更新ジョブをキューに積む
+  await requestBoardSync(problem.contestId, reflected);
+
+  return { timedOut };
+}
+
+/**
+ * 提出を実行して判定する。DB には書き込まない
+ */
+export async function judge(
+  submission: SubmissionWithProblem,
+  onCaseJudged: (
+    testCaseId: number,
+    execResult: ExecutionResult,
+    checkerResult: CaseCheckerOutput
+  ) => Promise<void> | void
+): Promise<ScoreAggregatorOutput> {
+  const { problem } = submission;
   const image = submission.language.dockerImageId;
   // 再試行しても直らないため、すぐに失敗を確定させる
   if (!image) throw new UnrecoverableError(`Language ${submission.languageId} has no image`);
-
-  const problem = submission.problem;
-  console.log(`[Judge] Processing submission ${submissionId} for problem ${problem.id}`);
 
   // 1. 全テストケースの実行
   const execResults = await runAllTestCases(
@@ -68,23 +119,11 @@ export async function processSubmission(submissionId: number): Promise<{ timedOu
       checkerResult,
     });
 
-    // DBに実行詳細を保存
-    await prisma.execution.create({
-      data: {
-        testcase: { connect: { id: testCase.id } },
-        submission: { connect: { id: submission.id } },
-        status: checkerResult.status,
-        stdout: new Uint8Array(execResult.stdout),
-        stderr: new Uint8Array(execResult.stderr),
-        message: checkerResult.message,
-        executionTime: execResult.durationMs,
-        executedAt: new Date(),
-      },
-    });
+    await onCaseJudged(testCase.id, execResult, checkerResult);
   }
 
   // 3. 提出全体の集計 (Aggregation)
-  const finalResult = await aggregate(problem, {
+  return await aggregate(problem, {
     submission: {
       id: submission.id,
       codeLength: submission.codeLength,
@@ -93,22 +132,6 @@ export async function processSubmission(submissionId: number): Promise<{ timedOu
     results: checkerResults,
     config: problem.aggregatorConfig,
   });
-
-  // 最終結果の保存
-  const reflected = await isReflectedOnBoard(submission, problem.contest);
-  await prisma.submission.update({
-    where: { id: submission.id },
-    data: {
-      score: finalResult.finalScore,
-      status: finalResult.status,
-      message: finalResult.summaryMessage,
-    },
-  });
-
-  // 4. ボード更新ジョブをキューに積む
-  await requestBoardSync(problem.contestId, reflected);
-
-  return { timedOut: Object.values(execResults).some((result) => result.timedOut) };
 }
 
 type Language = Prisma.LanguageGetPayload<object>;
