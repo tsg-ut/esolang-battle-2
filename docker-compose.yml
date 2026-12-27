@@ -97,6 +97,10 @@ services:
       REDIS_HOST: ${REDIS_HOST_INTERNAL}
       REDIS_PORT: ${REDIS_PORT_INTERNAL:-6379}
       DOCKER_HOST: unix:///var/run/docker.sock
+      # プログラムを実行する場所 (docker か modal)
+      EXECUTION_BACKEND: ${EXECUTION_BACKEND:-docker}
+      MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
+      MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
       # worker 1 台が同時に実行する数
       SUBMISSION_CONCURRENCY: ${SUBMISSION_CONCURRENCY:-1}
       TEST_CONCURRENCY: ${TEST_CONCURRENCY:-1}
@@ -129,6 +133,10 @@ services:
       REDIS_HOST: ${REDIS_HOST_INTERNAL}
       REDIS_PORT: ${REDIS_PORT_INTERNAL:-6379}
       DOCKER_HOST: unix:///var/run/docker.sock
+      # プログラムを実行する場所 (docker か modal)
+      EXECUTION_BACKEND: ${EXECUTION_BACKEND:-docker}
+      MODAL_TOKEN_ID: ${MODAL_TOKEN_ID:-}
+      MODAL_TOKEN_SECRET: ${MODAL_TOKEN_SECRET:-}
       # worker 1 台が同時に実行する数
       SUBMISSION_CONCURRENCY: ${SUBMISSION_CONCURRENCY:-1}
       TEST_CONCURRENCY: ${TEST_CONCURRENCY:-1}
