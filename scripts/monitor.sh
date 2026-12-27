@@ -16,8 +16,9 @@ REMIND_SECONDS=3600
 WAIT_MINUTES=3
 DISK_USED_PERCENT=80
 # Modal の使用額 (USD)。月の合計は、空白で区切った額に達するたびに 1 回ずつ通知する
-modal_monthly_usd=$(env_value MODAL_MONTHLY_ALERT_USD '10 20 25')
-modal_hourly_usd=$(env_value MODAL_HOURLY_ALERT_USD 3)
+modal_monthly_usd=$(env_value MODAL_MONTHLY_ALERT_USD '2 5 10 20 25')
+modal_hourly_usd=$(env_value MODAL_HOURLY_ALERT_USD 0.5)
+modal_contest_hourly_usd=$(env_value MODAL_CONTEST_HOURLY_ALERT_USD 3)
 MODAL_CHECK_SECONDS=300
 
 [ -n "$webhook_url" ] || die "SLACK_WEBHOOK_URL is not set in .env"
@@ -146,6 +147,7 @@ at_least() {
 
 check_modal_usage() {
   local usage month_cost hour_cost month notified_month='' notified=0 limit reached=0
+  local hourly_limit=$modal_hourly_usd situation='開催していない時間'
   # トークンは worker のコンテナだけが持つ
   usage=$(timeout 40 docker compose exec -T worker node dist/modal-usage.js 2>/dev/null </dev/null || true)
   if ! [[ $usage =~ ^([0-9]+\.[0-9]+)\ ([0-9]+\.[0-9]+)$ ]]; then
@@ -155,8 +157,13 @@ check_modal_usage() {
   month_cost=${BASH_REMATCH[1]} hour_cost=${BASH_REMATCH[2]}
   good modal 'Modal の使用額を確認できます'
 
-  if at_least "$hour_cost" "$modal_hourly_usd"; then
-    bad modal-hour 1 "Modal の使用額が急に増えています。1 時間で $hour_cost USD です (今月の合計は $month_cost USD)"
+  # 前の 1 時間の額も見るため、終わってから 2 時間は開催中とみなす。DB を確認できなければ、低いほうの額を使う
+  if [ "$(sql 2>/dev/null <<<"SELECT count(*) > 0 FROM \"Contest\" WHERE \"startAt\" <= (now() AT TIME ZONE 'utc') AND \"endAt\" >= (now() AT TIME ZONE 'utc') - interval '2 hours'" || true)" = t ]; then
+    hourly_limit=$modal_contest_hourly_usd situation='開催中'
+  fi
+
+  if at_least "$hour_cost" "$hourly_limit"; then
+    bad modal-hour 1 "Modal の使用額が急に増えています。1 時間で $hour_cost USD です (${situation}の基準は $hourly_limit USD、今月の合計は $month_cost USD)"
   else
     good modal-hour "Modal の 1 時間の使用額が $hour_cost USD に下がりました"
   fi
