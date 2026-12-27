@@ -18,7 +18,7 @@ scripts/load-test.sh --users 20 --submissions 18.2 --tests 54.6
 SUBMISSION_CONCURRENCY=2 TEST_CONCURRENCY=2 scripts/load-test.sh
 ```
 
-[実行先](execution-backend.md)と並列数は `.env` の値を使い、最初に表示します。`modal` では、既定の 15 分間で 0.5 USD ほどかかります。
+[実行先](execution-backend.md)と並列数は `.env` の値を使い、最初に表示します。`modal` では、既定の 15 分間で 0.3 USD ほどかかります。
 
 要件の P-1 から P-4 までを、`OK` か `NG` で表示します。
 
