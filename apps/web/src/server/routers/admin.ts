@@ -574,9 +574,11 @@ export const adminRouter = router({
       orderBy: { createdAt: 'desc' },
       include: { user: { select: { id: true, name: true } } },
     });
-    return tokens.map((t) => ({
-      ...t,
-      userName: t.user.name,
+    // トークンの全体は、作成したときの応答でだけ返す
+    return tokens.map(({ token, ...rest }) => ({
+      ...rest,
+      tokenPrefix: token.slice(0, 8),
+      userName: rest.user.name,
     }));
   }),
   adminCreateApiToken: adminProcedure
@@ -602,7 +604,7 @@ export const adminRouter = router({
   adminDeleteApiToken: adminProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.apiToken.delete({ where: { id: input.id } });
+      return await ctx.prisma.apiToken.delete({ where: { id: input.id }, select: { id: true } });
     }),
   adminDeleteApiTokens: adminProcedure
     .input(z.object({ ids: z.array(z.string()) }))
