@@ -48,7 +48,7 @@ du -sh backups
 ```
 
 - 使っていないイメージ: `docker image prune` は名前のないイメージだけを消す。`docker image prune --all` は、使う言語のイメージと、切り戻し用の前の版も消すため使わない
-- ビルドのキャッシュ: `docker builder prune` で消してよい
+- ビルドのキャッシュ: `docker builder prune --all` で消してよい。同じサーバーのほかのサービスも、次のビルドに時間がかかるだけで、動作には影響しない
 
 ## DB が壊れた、データを誤って消した
 

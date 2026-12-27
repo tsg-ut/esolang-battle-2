@@ -30,7 +30,7 @@
    scripts/monitor.sh --test
    ```
 
-3. `crontab -e` で追加します。`/path/to` は、リポジトリの場所に変えます
+3. `crontab -e` で追加します。Docker の操作に `sudo` が必要なサーバーでは、`sudo crontab -e` を使います。`/path/to` は、リポジトリの場所に変えます
 
    ```
    * * * * * cd /path/to/esolang-battle-2 && scripts/monitor.sh >> /tmp/esolang-monitor.log 2>&1
