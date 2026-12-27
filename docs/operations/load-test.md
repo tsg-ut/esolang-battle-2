@@ -18,7 +18,9 @@ scripts/load-test.sh --users 20 --submissions 18.2 --tests 54.6
 SUBMISSION_CONCURRENCY=2 TEST_CONCURRENCY=2 scripts/load-test.sh
 ```
 
+[実行先](execution-backend.md)と並列数は `.env` の値を使い、最初に表示します。`modal` では、既定の 15 分間で 0.3 USD ほどかかります。
+
 要件の P-1 から P-4 までを、`OK` か `NG` で表示します。
 
-- 並列数を増やすときは、実行中に `free -h` で空きメモリを見ます。1 件が最大 512MB を使います。合格したら、`.env` に同じ値を書いてデプロイします
+- `docker` で並列数を増やすときは、実行中に `free -h` で空きメモリを見ます。1 件が最大 512MB を使います。合格したら、`.env` に同じ値を書いてデプロイします
 - 判定時間は、過去の開催に近づけた 3 種類のプログラムで作っています。実際の問題がこれより重いときは、[並列数で足りるかの判断](../non-functional-requirements.md#4-並列で足りるかの判断)で計算します
