@@ -1,10 +1,18 @@
 'use client';
 
+import { useState } from 'react';
+
 import { Create, useForm, useSelect } from '@refinedev/antd';
-import { DatePicker, Form, Input, Select } from 'antd';
+import { useNavigation } from '@refinedev/core';
+import { DatePicker, Form, Input, Modal, Select, Typography } from 'antd';
 
 export default function ApiTokenCreate() {
-  const { formProps, saveButtonProps } = useForm();
+  const [token, setToken] = useState<string>();
+  const { list } = useNavigation();
+  const { formProps, saveButtonProps } = useForm({
+    redirect: false,
+    onMutationSuccess: ({ data }) => setToken(data.token),
+  });
 
   const { selectProps: userSelectProps } = useSelect({
     resource: 'users',
@@ -37,6 +45,21 @@ export default function ApiTokenCreate() {
           />
         </Form.Item>
       </Form>
+      <Modal
+        title="API token created"
+        open={token !== undefined}
+        closable={false}
+        maskClosable={false}
+        keyboard={false}
+        cancelButtonProps={{ hidden: true }}
+        okText="I have copied the token"
+        onOk={() => list('api_tokens')}
+      >
+        <p>Copy the token now. It will not be shown again.</p>
+        <Typography.Text code copyable className="break-all">
+          {token}
+        </Typography.Text>
+      </Modal>
     </Create>
   );
 }

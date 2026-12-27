@@ -5,10 +5,8 @@ import React, { useState } from 'react';
 import { BulkDeleteButton } from '@/components/admin/BulkDeleteButton';
 import { StringFilterDropdown } from '@/components/admin/StringFilterDropdown';
 import { DeleteButton, List, useTable } from '@refinedev/antd';
-import { Space, Table, Typography } from 'antd';
+import { Space, Table } from 'antd';
 import dayjs from 'dayjs';
-
-const { Text } = Typography;
 
 export default function ApiTokenList() {
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
@@ -47,11 +45,7 @@ export default function ApiTokenList() {
           filterDropdown={(props) => <StringFilterDropdown {...props} placeholder="Search name" />}
         />
         <Table.Column dataIndex="userName" title="User" sorter />
-        <Table.Column
-          dataIndex="token"
-          title="Token"
-          render={(val: string) => <Text copyable={{ text: val }}>{val.substring(0, 8)}...</Text>}
-        />
+        <Table.Column dataIndex="tokenPrefix" title="Token" render={(val: string) => `${val}...`} />
         <Table.Column
           dataIndex="createdAt"
           title="Created At"
