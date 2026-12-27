@@ -9,6 +9,8 @@ trustPolicy: no-downgrade
 trustPolicyIgnoreAfter: 525600
 allowBuilds:
   '@prisma/engines': true
+  # 速くするためだけの部品で、なくても動く (modal が使う)
+  cbor-extract: false
   cpu-features: true
   esbuild: true
   msgpackr-extract: true

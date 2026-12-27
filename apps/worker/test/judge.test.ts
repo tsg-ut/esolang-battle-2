@@ -198,6 +198,33 @@ test('終了の指示を受けたら、判定を終えてから止まる', async
   await waitForBoard(fixture.board.id, waiting);
 });
 
+test('実行先のサービスに接続できない間は提出を待たせ、復旧したら判定する', async () => {
+  const fixture = await createContestFixture();
+  worker.kill('SIGKILL');
+  const disconnected = await startWorker({
+    EXECUTION_BACKEND: 'modal',
+    MODAL_TOKEN_ID: 'ak-test',
+    MODAL_TOKEN_SECRET: 'as-test',
+    MODAL_SERVER_URL: 'http://127.0.0.1:1',
+  });
+  const first = await submit(fixture, fixture.red.user.id, ECHO);
+  const second = await submit(fixture, fixture.blue.user.id, ECHO);
+  await expect
+    .poll(() => prisma.executionMetric.count({ where: { failed: true } }), { timeout: 40_000 })
+    .toBeGreaterThan(0);
+  await expect.poll(async () => (await submissionQueue.getJobCounts('wait')).wait).toBe(2);
+  expect([await statusOf(first), await statusOf(second)]).toEqual(['WJ', 'WJ']);
+  // 待っている間は、試行回数を使わない
+  const jobs = await submissionQueue.getJobs(['wait']);
+  expect(jobs.map((job) => job.attemptsMade)).toEqual([0, 0]);
+  disconnected.kill('SIGKILL');
+
+  worker = await startWorker();
+  await waitForJudge([first, second]);
+  expect([await statusOf(first), await statusOf(second)]).toEqual(['AC', 'AC']);
+  await waitForBoard(fixture.board.id, second);
+});
+
 test('worker が起動しても、ほかの worker の判定を止めない', async () => {
   const fixture = await createContestFixture();
   const id = await submit(fixture, fixture.red.user.id, `import time;time.sleep(2);${ECHO}`);
