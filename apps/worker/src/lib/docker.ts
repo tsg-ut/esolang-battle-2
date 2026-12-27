@@ -208,6 +208,14 @@ async function runExecutionBatch(
   }
 }
 
+/** 初めての実行が失敗しないように、イメージを先に取得する */
+export async function prepareImage(name: string) {
+  const stream = await docker.pull(name);
+  await new Promise<void>((resolve, reject) => {
+    docker.modem.followProgress(stream, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
 /**
  * 単一のコード execution (コードテスト用)
  */

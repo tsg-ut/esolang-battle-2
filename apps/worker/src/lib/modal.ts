@@ -94,6 +94,13 @@ function getImage(name: string): Promise<Image> {
   return image;
 }
 
+/** 初めての実行が遅くならないように、イメージを先に取り込む */
+export async function prepareImage(name: string) {
+  if ((await withTimeout(getImage(name), IMAGE_TIMEOUT_MS)) === 'timeout') {
+    throw new Error(`Timed out while importing ${name}`);
+  }
+}
+
 async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | 'timeout'> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<'timeout'>((resolve) => {

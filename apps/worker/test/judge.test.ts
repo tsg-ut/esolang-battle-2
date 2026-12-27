@@ -1,5 +1,5 @@
 import { Queue } from 'bullmq';
-import { ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 
@@ -160,6 +160,44 @@ test('イメージがない言語の提出は IE にし、後の提出の反映�
   await waitForJudge([fixed]);
   await waitForBoard(board.id, fixed);
   expect(await statusOf(fixed)).toBe('AC');
+});
+
+test('言語のイメージの版を固定し、固定した版で判定する', async () => {
+  const { red, python, ...fixture } = await createContestFixture();
+  const missing = await prisma.language.create({
+    data: { name: 'missing', description: '', dockerImageId: 'esolang/no-such-image' },
+  });
+  const pin = (...options: string[]) =>
+    spawnSync('node', ['dist/pin-images.js', ...options], {
+      cwd: new URL('..', import.meta.url),
+      encoding: 'utf8',
+    });
+  const imageOf = async (id: number) =>
+    (await prisma.language.findUniqueOrThrow({ where: { id } })).dockerImageId;
+
+  // --apply がなければ、表示するだけ
+  expect(pin().stdout).toContain('変更する: esolang/python3 -> esolang/python3@sha256:');
+  expect(await imageOf(python.id)).toBe('esolang/python3');
+
+  // 見つからないイメージがあっても、ほかの言語は固定する
+  const applied = pin('--apply');
+  expect(applied.status).toBe(1);
+  expect(applied.stdout).toContain('失敗: esolang/no-such-image');
+  const pinned = await imageOf(python.id);
+  expect(pinned).toMatch(/^esolang\/python3@sha256:[0-9a-f]{64}$/);
+  expect(await imageOf(missing.id)).toBe('esolang/no-such-image');
+
+  const id = await submit({ red, python, ...fixture }, red.user.id, ECHO);
+  await waitForJudge([id]);
+  expect(await statusOf(id)).toBe('AC');
+
+  // 固定済みの言語は、--update を付けたときだけ上げる
+  const old = `esolang/python3@sha256:${'0'.repeat(64)}`;
+  await prisma.language.update({ where: { id: python.id }, data: { dockerImageId: old } });
+  pin('--apply');
+  expect(await imageOf(python.id)).toBe(old);
+  pin('--apply', '--update');
+  expect(await imageOf(python.id)).toBe(pinned);
 });
 
 const containerIds = (...options: string[]) =>

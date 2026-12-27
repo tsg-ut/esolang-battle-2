@@ -17,4 +17,5 @@ function getBackend() {
 /** プログラムを実行する場所。提出、コードテスト、チェッカーのすべてに使う */
 export const executionBackend = getBackend();
 
-export const { runCode, runAllTestCases, runJudgeScript } = backends[executionBackend];
+export const { runCode, runAllTestCases, runJudgeScript, prepareImage } =
+  backends[executionBackend];
