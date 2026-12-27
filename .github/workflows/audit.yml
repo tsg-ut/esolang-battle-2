@@ -1,0 +1,21 @@
+name: Audit
+
+# 依存パッケージに high 以上の脆弱性が見つかると失敗し、GitHub から通知が届く
+on:
+  schedule:
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - run: pnpm audit --audit-level high
