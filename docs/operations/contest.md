@@ -6,6 +6,7 @@
 - 管理者で模範解答を提出し、`AC` になることと、判定にかかる時間を確かめる。60 秒を超えるなら、ケースを減らす
 - 判定時間と人数から、[並列数で足りるか](../non-functional-requirements.md#4-並列で足りるかの判断)を計算する
 - [実行先](execution-backend.md)を確かめる。外部の人が参加するなら `modal` にする
+- `scripts/pin-images.sh` で「変更する」が出ないことを確かめる。出たら、[言語のイメージの版を固定する](execution-backend.md#言語のイメージの版を固定する)
 - `modal` のとき: 今月の使用額と、かかる費用の[見積もり](../research/execution-platforms.md#費用の見積もり)の合計が、支出の上限に収まることを確かめる。上限に達すると判定が止まる
 - `modal` のとき: 1 時間に 3 USD を超えそうなら、`.env` の `MODAL_CONTEST_HOURLY_ALERT_USD` を上げる。[通知の基準](monitoring.md#modal-の使用額)は開催中に自動で上がるため、普通の開催では変えなくてよい
 - `modal` のとき: 出題する言語をすべて 1 回ずつコードテストで動かす。動かない言語は出題しない

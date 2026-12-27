@@ -57,6 +57,7 @@ export default function LanguageList() {
         <Table.Column
           dataIndex="dockerImageId"
           title="Docker Image"
+          className="break-all"
           filterDropdown={(props) => (
             <StringFilterDropdown {...props} placeholder="Search image ID" />
           )}
