@@ -15,6 +15,10 @@ state_dir=.monitor
 REMIND_SECONDS=3600
 WAIT_MINUTES=3
 DISK_USED_PERCENT=80
+# Modal の使用額 (USD)。月の合計は、空白で区切った額に達するたびに 1 回ずつ通知する
+modal_monthly_usd=$(env_value MODAL_MONTHLY_ALERT_USD '10 20 25')
+modal_hourly_usd=$(env_value MODAL_HOURLY_ALERT_USD 3)
+MODAL_CHECK_SECONDS=300
 
 [ -n "$webhook_url" ] || die "SLACK_WEBHOOK_URL is not set in .env"
 
@@ -133,4 +137,48 @@ if [ -n "$(find "$backup_dir" -name 'esolang-*.dump' -mmin "-$max_age" -print -q
   good backup 'バックアップが取れています'
 else
   bad backup 1 "直近 $((max_age / 60)) 時間のバックアップがありません"
+fi
+
+# --- Modal の使用額 ---
+at_least() {
+  awk -v value="$1" -v limit="$2" 'BEGIN { exit !(value + 0 >= limit + 0) }'
+}
+
+check_modal_usage() {
+  local usage month_cost hour_cost month notified_month='' notified=0 limit reached=0
+  # トークンは worker のコンテナだけが持つ
+  usage=$(timeout 40 docker compose exec -T worker node dist/modal-usage.js 2>/dev/null </dev/null || true)
+  if ! [[ $usage =~ ^([0-9]+\.[0-9]+)\ ([0-9]+\.[0-9]+)$ ]]; then
+    bad modal 3 'Modal の使用額を確認できません'
+    return
+  fi
+  month_cost=${BASH_REMATCH[1]} hour_cost=${BASH_REMATCH[2]}
+  good modal 'Modal の使用額を確認できます'
+
+  if at_least "$hour_cost" "$modal_hourly_usd"; then
+    bad modal-hour 1 "Modal の使用額が急に増えています。1 時間で $hour_cost USD です (今月の合計は $month_cost USD)"
+  else
+    good modal-hour "Modal の 1 時間の使用額が $hour_cost USD に下がりました"
+  fi
+
+  # Modal の集計は UTC の月ごと
+  month=$(date -u +%Y-%m)
+  [ ! -f "$state_dir/modal-month" ] || read -r notified_month notified <"$state_dir/modal-month"
+  [ "$notified_month" = "$month" ] || notified=0
+  for limit in $modal_monthly_usd; do
+    if at_least "$month_cost" "$limit" && at_least "$limit" "$reached"; then reached=$limit; fi
+  done
+  if ! at_least "$notified" "$reached" &&
+    send ":moneybag: Modal の今月の使用額が $reached USD に達しました (今は $month_cost USD)"; then
+    echo "$month $reached" >"$state_dir/modal-month"
+  fi
+}
+
+# Docker で実行していても、トークンが漏れて使われていないかを見る
+if [ -n "$(env_value MODAL_TOKEN_ID)" ]; then
+  last_check=$(cat "$state_dir/modal-checked" 2>/dev/null || echo 0)
+  if [ $((now - last_check)) -ge "$MODAL_CHECK_SECONDS" ]; then
+    echo "$now" >"$state_dir/modal-checked"
+    check_modal_usage
+  fi
 fi
