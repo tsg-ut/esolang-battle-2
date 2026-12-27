@@ -23,3 +23,11 @@ overrides:
   '@ant-design/pro-layout>path-to-regexp': ^8.4.0
   '@prisma/config>effect': ^3.22.1
   'prisma>mysql2': ^3.24.7
+  'bullmq>semver': ^7.8.6
+  '@prisma/dev>@hono/node-server': ^1.19.18
+  '@prisma/dev>valibot': ^1.4.2
+  '@tailwindcss/typography>postcss-selector-parser': ^6.1.6
+auditConfig:
+  ignoreGhsas:
+    # prisma のコマンドが自分の設定ファイルを読むときにだけ使う。Prisma 8 への更新で直る
+    - GHSA-ggr8-5vv4-36mx
