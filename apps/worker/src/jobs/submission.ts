@@ -15,7 +15,8 @@ import {
 import { Prisma, prisma } from '@esolang-battle/db';
 
 import { runBuiltinAggregator, runBuiltinChecker } from '../lib/builtin-judge';
-import { DockerResult, JudgeScriptError, runAllTestCases, runJudgeScript } from '../lib/docker';
+import { ExecutionResult, JudgeScriptError } from '../lib/execution';
+import { runAllTestCases, runJudgeScript } from '../lib/runner';
 import { boardUpdateQueue } from '../queue.js';
 
 export async function processSubmission(submissionId: number): Promise<{ timedOut: boolean }> {
@@ -122,7 +123,7 @@ type TestCaseWithChecker = Prisma.TestCaseGetPayload<{ include: { checkerLanguag
 async function checkCase(
   problem: ProblemWithJudge,
   testCase: TestCaseWithChecker,
-  execResult: DockerResult
+  execResult: ExecutionResult
 ): Promise<CaseCheckerOutput> {
   if (execResult.skipped) {
     return {

@@ -10,8 +10,10 @@ import { markSubmissionAsInternalError, processSubmission } from './jobs/submiss
 import { TestJobData, processTest } from './jobs/test';
 import { flushBackground, runInBackground } from './lib/background';
 import { cleanupOldContainers } from './lib/docker';
+import { BackendUnavailableError } from './lib/execution';
 import { startHeartbeat } from './lib/heartbeat';
 import { withMetric } from './lib/metrics';
+import { executionBackend } from './lib/runner';
 import { connection } from './queue';
 
 // --- Types ---
@@ -38,7 +40,7 @@ function releaseSubmissionSlot(job: Job<SubmissionJobData>) {
 }
 
 /**
- * 同時に実行する数。増やすときは、1 件あたり最大 512MB のメモリを使うことに注意する
+ * 同時に実行する数。Docker で実行するときは、1 件あたり最大 512MB のメモリを使うことに注意する
  */
 function getConcurrency(name: string) {
   const value = process.env[name];
@@ -50,6 +52,8 @@ function getConcurrency(name: string) {
   return concurrency;
 }
 
+// 実行先のサービスに接続できないときに、提出の判定を止めておく時間
+const UNAVAILABLE_WAIT_MS = 30 * 1000;
 const PERIODIC_TASK_INTERVAL_MS = 60 * 1000;
 // 終了の指示を受けてから、実行中の判定を待つ時間。最長の判定 (120 秒) に余裕を加えた値。
 // docker-compose.yml の stop_grace_period はこれより長くする
@@ -63,7 +67,11 @@ async function main() {
   const submissionConcurrency = getConcurrency('SUBMISSION_CONCURRENCY');
   const testConcurrency = getConcurrency('TEST_CONCURRENCY');
 
-  runInBackground('clean up old containers', cleanupOldContainers());
+  const cleanUp = () => {
+    if (executionBackend !== 'docker') return;
+    runInBackground('clean up old containers', cleanupOldContainers());
+  };
+  cleanUp();
 
   // --- Workers ---
 
@@ -72,11 +80,25 @@ async function main() {
     async (job: Job<SubmissionJobData>) => {
       console.log(`Processing submission ${job.data.submissionId}`);
       const { submissionId } = job.data;
-      await withMetric(job, { kind: 'SUBMISSION', submissionId }, () =>
-        processSubmission(submissionId)
-      );
+      try {
+        await withMetric(job, { kind: 'SUBMISSION', submissionId }, () =>
+          processSubmission(submissionId)
+        );
+      } catch (err) {
+        if (!(err instanceof BackendUnavailableError)) throw err;
+        // 参加者の失敗でも IE でもないため、試行回数を減らさずに待ち、復旧したら続きから判定する
+        console.error(`Submission ${submissionId} is waiting for the backend:`, err.message);
+        await submissionWorker.rateLimit(UNAVAILABLE_WAIT_MS);
+        throw Worker.RateLimitError();
+      }
     },
-    { connection, concurrency: submissionConcurrency, maxStalledCount: MAX_STALLED_COUNT }
+    {
+      connection,
+      concurrency: submissionConcurrency,
+      maxStalledCount: MAX_STALLED_COUNT,
+      // rateLimit() は limiter を設定したときだけ効く。普段は制限にならない大きな値にする
+      limiter: { max: 1000, duration: 1000 },
+    }
   );
 
   const testWorker = new Worker<TestJobData>(
@@ -141,7 +163,7 @@ async function main() {
 
   const timer = setInterval(() => {
     runInBackground('requeue missing submissions', requeueMissingSubmissions());
-    runInBackground('clean up old containers', cleanupOldContainers());
+    cleanUp();
   }, PERIODIC_TASK_INTERVAL_MS);
 
   startHeartbeat();
@@ -180,7 +202,7 @@ async function main() {
   }
 
   console.log(
-    `Worker started (submission: ${submissionConcurrency}, test: ${testConcurrency}, board-update: 1)...`
+    `Worker started (backend: ${executionBackend}, submission: ${submissionConcurrency}, test: ${testConcurrency}, board-update: 1)...`
   );
 }
 
