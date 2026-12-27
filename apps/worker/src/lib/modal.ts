@@ -38,6 +38,7 @@ const START_TIMEOUT_MS = 60 * 1000;
 const RESULT_TIMEOUT_MS = 15 * 1000;
 // 制限時間のうち、CPU を使っていた割合がこれより低い時間切れは、イメージの読み込みを待っていた可能性がある
 const SLOW_START_CPU_RATIO = 0.5;
+const MAX_SLOW_STARTS = 3;
 
 const READY = 'READY\n';
 /**
@@ -211,10 +212,11 @@ async function parseResult(output: string): Promise<RawResult | undefined> {
 }
 
 /**
- * プログラムを実行する。次のときは 1 回だけやり直す
+ * プログラムを実行する。次のときはやり直す
  *
- * - 結果を返さずに終わった: サービスの一時的な問題の可能性がある
- * - CPU をあまり使わずに時間切れになった: 初回はイメージの読み込みを待つ時間が長いことがある
+ * - 結果を返さずに終わった: サービスの一時的な問題の可能性がある。1 回だけやり直す
+ * - CPU をあまり使わずに時間切れになった: イメージの読み込みを待つ時間が長いことがある。
+ *   別のマシンで動くと再び遅くなることがあるため、合計で MAX_SLOW_STARTS 回まで実行する
  */
 async function runProgram(
   image: string,
@@ -227,7 +229,10 @@ async function runProgram(
     raw.elapsedMs >= timeoutMs && raw.cpuMs < timeoutMs * SLOW_START_CPU_RATIO;
 
   let raw = await run();
-  if (!raw || (raw !== 'timeout' && isSlowStart(raw))) {
+  let crashes = 0;
+  let slowStarts = 0;
+  while (raw !== 'timeout') {
+    if (!raw ? ++crashes >= 2 : !isSlowStart(raw) || ++slowStarts >= MAX_SLOW_STARTS) break;
     console.log(`Retrying a run of ${image} on Modal`);
     raw = await run();
   }
