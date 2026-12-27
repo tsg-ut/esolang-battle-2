@@ -27,21 +27,28 @@ fi
 
 SUBMISSION_CONCURRENCY=$(env_value SUBMISSION_CONCURRENCY 1)
 TEST_CONCURRENCY=$(env_value TEST_CONCURRENCY 1)
+EXECUTION_BACKEND=$(env_value EXECUTION_BACKEND docker)
+MODAL_TOKEN_ID=$(env_value MODAL_TOKEN_ID)
+MODAL_TOKEN_SECRET=$(env_value MODAL_TOKEN_SECRET)
 IMAGE_REGISTRY=$(env_value IMAGE_REGISTRY ghcr.io/tsg-ut/esolang-battle-2)
 # この後の docker compose はすべて、本番とは別のプロジェクトを操作する
 export COMPOSE_PROJECT_NAME=esolang-battle-2-load
 export COMPOSE_FILE=docker-compose.yml:docker-compose.load-test.yml
 export COMPOSE_ENV_FILES=/dev/null
 export SUBMISSION_CONCURRENCY TEST_CONCURRENCY IMAGE_REGISTRY
+export EXECUTION_BACKEND MODAL_TOKEN_ID MODAL_TOKEN_SECRET
 export POSTGRES_USER=postgres POSTGRES_PASSWORD=password POSTGRES_DB=load
 export DATABASE_URL_INTERNAL=postgresql://postgres:password@db:5432/load REDIS_HOST_INTERNAL=redis
 export ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD=load-test-only
 export NEXTAUTH_URL=http://web:3000 NEXTAUTH_SECRET=load-test-only
 export SLACK_CLIENT_ID=none SLACK_CLIENT_SECRET=none
 
-for image in esolang/python3 esolang/cpp-gcc; do
-  docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image"
-done
+echo "Backend: $EXECUTION_BACKEND (concurrency per worker: submission $SUBMISSION_CONCURRENCY, test $TEST_CONCURRENCY)"
+if [ "$EXECUTION_BACKEND" = docker ]; then
+  for image in esolang/python3 esolang/cpp-gcc; do
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull --quiet "$image"
+  done
+fi
 
 trap 'docker compose down --volumes >/dev/null 2>&1' EXIT
 docker compose up --detach --no-build --wait db redis
