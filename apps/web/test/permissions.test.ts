@@ -249,14 +249,16 @@ test('管理の対象は、入力のコンテストではなく、実際に属�
   const hidden = await createContestFixture({ isPublic: false });
   const caller = callerFor(visible.red.user);
 
-  // 見えているコンテストを名乗っても、非公開のコンテストのチームとして拒む
-  await expect(
-    caller.adminUpsertTeam({
-      id: hidden.red.team.id,
-      contestId: visible.contest.id,
-      color: '#00ff00',
-    })
-  ).rejects.toMatchObject({ code: expect.stringMatching(/FORBIDDEN|NOT_FOUND/) });
+  // 見えているコンテストを入力しても、非公開のコンテストのものとして拒む
+  const contestId = visible.contest.id;
+  const problem = { contestId, title: 'new', problemStatement: 'new' };
+  const testCase = { problemId: visible.problem.id, input: '', output: '', isSample: true };
+  const { red, problem: hiddenProblem } = hidden;
+  expect([
+    await outcome(caller.adminUpsertTeam({ id: red.team.id, contestId, color: '#00ff00' })),
+    await outcome(caller.adminUpsertProblem({ id: hiddenProblem.id, ...problem })),
+    await outcome(caller.adminUpsertTestCase({ id: hiddenProblem.testCases[0].id, ...testCase })),
+  ]).toEqual(['NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND']);
   expect(
     await outcome(caller.adminDeleteTeams({ ids: [hidden.red.team.id] })),
     '非公開のコンテストの対象は、存在も分からない'

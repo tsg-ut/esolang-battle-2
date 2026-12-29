@@ -218,8 +218,8 @@ export const adminRouter = router({
     };
   }),
   adminUpsertTeam: contestProcedure('manage', upsertTeamSchema, async (prisma, input) => [
-    input.contestId,
     ...(input.id ? await teamContests(prisma, [input.id]) : []),
+    input.contestId,
   ]).mutation(async ({ ctx, input }) => {
     const { id, ...data } = input;
     if (id) {
@@ -323,8 +323,8 @@ export const adminRouter = router({
     'manage',
     upsertProblemSchema.extend({ languageIds: z.array(z.number()).optional() }),
     async (prisma, input) => [
-      input.contestId,
       ...(input.id ? await problemContests(prisma, [input.id]) : []),
+      input.contestId,
     ]
   ).mutation(async ({ ctx, input }) => {
     const { id, languageIds, ...data } = input;
@@ -389,8 +389,8 @@ export const adminRouter = router({
     };
   }),
   adminUpsertTestCase: contestProcedure('manage', upsertTestCaseSchema, async (prisma, input) => [
-    ...(await problemContests(prisma, [input.problemId])),
     ...(input.id ? await testCaseContests(prisma, [input.id]) : []),
+    ...(await problemContests(prisma, [input.problemId])),
   ]).mutation(async ({ ctx, input }) => {
     return await upsertTestCase(ctx.prisma, input);
   }),
