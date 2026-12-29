@@ -6,6 +6,7 @@
 
 - [docs/non-functional-requirements.md](docs/non-functional-requirements.md): 守る要件と優先順位。結果の正しさと公平さ、漏れないこと、提出を失わないことの順に優先する
 - [docs/roadmap.md](docs/roadmap.md): 決まっていることと、運営に確認することの範囲
+- 権限、公開状態、チームに関わる変更は、[docs/authorization-specification.md](docs/authorization-specification.md)
 - 運用に関わる変更は、`docs/operations/` の該当する手順
 
 ## 確認
