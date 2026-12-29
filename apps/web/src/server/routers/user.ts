@@ -10,6 +10,7 @@ import {
 } from '@esolang-battle/common';
 import { registerUser } from '@esolang-battle/db';
 
+import { visibleContests } from '../authorization/contest';
 import { protectedProcedure, publicProcedure, router } from '../trpc';
 
 export const userRouter = router({
@@ -127,8 +128,7 @@ export const userRouter = router({
           image: true,
           createdAt: true,
           teams: {
-            // 非公開のコンテストは、コンテスト一覧と同じように管理者以外に見せない
-            where: ctx.user?.isAdmin ? {} : { contest: { isPublic: true } },
+            where: { contest: visibleContests(ctx.user) },
             include: {
               contest: true,
             },

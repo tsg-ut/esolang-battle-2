@@ -98,10 +98,11 @@ test('チームに所属していなくても提出でき、開催中は自分�
     return items.map(({ id }) => id);
   };
   expect(await list(guest)).toEqual([guestSubmission.id]);
-  expect(await list(guest, { teamId: red.team.id })).toEqual([guestSubmission.id]);
-  expect(await list(guest, { userId: red.user.id })).toEqual([guestSubmission.id]);
+  // 見られない提出を選んでも、代わりに自分の提出を返さない
+  expect(await list(guest, { teamId: red.team.id })).toEqual([]);
+  expect(await list(guest, { userId: red.user.id })).toEqual([]);
   expect(await list(red.user)).toEqual([redSubmission.id]);
-  expect(await list(red.user, { userId: guest.id })).toEqual([redSubmission.id]);
+  expect(await list(red.user, { userId: guest.id })).toEqual([]);
 });
 
 test('サンプル以外のケースは、開催中は管理者にだけ中身を見せる', async () => {

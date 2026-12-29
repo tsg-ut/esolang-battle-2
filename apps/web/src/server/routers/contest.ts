@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { boardSummarySchema, contestIdSchema, contestSummarySchema } from '@esolang-battle/common';
 
-import { ensureContestAccess } from '../function/contest';
+import { requireContest, visibleContests } from '../authorization/contest';
 import { getBoard } from '../function/getBoard';
 import { publicProcedure, router } from '../trpc';
 
@@ -20,10 +20,8 @@ export const contestRouter = router({
     })
     .output(z.array(contestSummarySchema))
     .query(async ({ ctx }) => {
-      // 管理者以外は公開されているコンテストのみ表示
-      const where = ctx.user?.isAdmin ? {} : { isPublic: true };
       const contests = await ctx.prisma.contest.findMany({
-        where,
+        where: visibleContests(ctx.user),
         orderBy: { startAt: 'desc' },
       });
       return contests.map((c) => ({
@@ -46,12 +44,12 @@ export const contestRouter = router({
     .input(contestIdSchema)
     .output(boardSummarySchema.nullable())
     .query(async ({ ctx, input }) => {
-      await ensureContestAccess(ctx.prisma, input.contestId, ctx.user);
+      await requireContest(ctx.prisma, ctx.user, input.contestId, 'viewContent');
       return await getBoard(ctx.prisma, input.contestId);
     }),
   getContest: publicProcedure.input(contestIdSchema).query(async ({ ctx, input }) => {
     // コンテスト名・時刻は開始前でも表示する (コンテストページのヘッダーで「開始前」と表示するため)
-    await ensureContestAccess(ctx.prisma, input.contestId, ctx.user, { allowBeforeStart: true });
+    await requireContest(ctx.prisma, ctx.user, input.contestId, 'viewOverview');
     const contest = await ctx.prisma.contest.findUnique({
       where: { id: input.contestId },
     });
@@ -67,7 +65,7 @@ export const contestRouter = router({
   }),
   getTeams: publicProcedure.input(contestIdSchema).query(async ({ ctx, input }) => {
     // チーム名・色は開始前でも表示してよい
-    await ensureContestAccess(ctx.prisma, input.contestId, ctx.user, { allowBeforeStart: true });
+    await requireContest(ctx.prisma, ctx.user, input.contestId, 'viewOverview');
     return await ctx.prisma.team.findMany({
       where: { contestId: input.contestId },
       select: { id: true, name: true, color: true },
@@ -75,7 +73,7 @@ export const contestRouter = router({
   }),
   getStandings: publicProcedure.input(contestIdSchema).query(async ({ ctx, input }) => {
     const contestId = input.contestId;
-    await ensureContestAccess(ctx.prisma, contestId, ctx.user);
+    await requireContest(ctx.prisma, ctx.user, contestId, 'viewContent');
 
     const contest = await ctx.prisma.contest.findUnique({
       where: { id: contestId },

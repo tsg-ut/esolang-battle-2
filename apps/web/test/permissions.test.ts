@@ -358,7 +358,7 @@ test('コンテストを指定しない提出の一覧には、管理者以外�
     return items.map(({ id }) => submissionIds.get(id));
   };
   expect(await list('red')).toEqual(['red']);
-  expect(await list('red', { userId: users.blue.id })).toEqual(['red']);
+  expect(await list('red', { userId: users.blue.id })).toEqual([]);
   expect(await list('admin')).toHaveLength(EVERY_SUBMISSION.length);
 });
 

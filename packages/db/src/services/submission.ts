@@ -1,5 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 
+import type { Prisma } from '../../prisma/generated/client/index';
 import type { PrismaClient } from '../client';
 
 export type GetSubmissionsFilter = {
@@ -16,7 +17,12 @@ export type GetSubmissionsFilter = {
   offset?: number;
 };
 
-export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissionsFilter = {}) {
+/** visible は利用者が見られる提出の条件。filter で選んだ条件とは別に、必ず加える */
+export async function findSubmissions(
+  prisma: PrismaClient,
+  visible: Prisma.SubmissionWhereInput,
+  filter: GetSubmissionsFilter = {}
+) {
   const where: any = {};
   if (filter.userId) where.userId = filter.userId;
 
@@ -61,6 +67,8 @@ export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissio
     };
   }
 
+  const visibleWhere = { AND: [visible, where] };
+
   const orderBy: any = {};
   if (filter.orderBy) {
     orderBy[filter.orderBy] = filter.order ?? 'desc';
@@ -70,7 +78,7 @@ export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissio
 
   const [submissions, total] = await prisma.$transaction([
     prisma.submission.findMany({
-      where,
+      where: visibleWhere,
       orderBy,
       take: filter.limit,
       skip: filter.offset,
@@ -88,7 +96,7 @@ export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissio
         language: true,
       },
     }),
-    prisma.submission.count({ where }),
+    prisma.submission.count({ where: visibleWhere }),
   ]);
 
   return {
@@ -100,9 +108,14 @@ export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissio
   };
 }
 
-export async function findSubmissionDetail(prisma: PrismaClient, id: number) {
-  const submission = await prisma.submission.findUnique({
-    where: { id },
+/** 見られない提出は、存在しないときと同じ null を返す */
+export async function findSubmissionDetail(
+  prisma: PrismaClient,
+  visible: Prisma.SubmissionWhereInput,
+  id: number
+) {
+  const submission = await prisma.submission.findFirst({
+    where: { AND: [visible, { id }] },
     include: {
       language: true,
       user: {
