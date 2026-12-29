@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { BoardRenderer } from '@/components/board/BoardRenderer';
 import { checkContestPageAccess } from '@/server/function/contestPageAccess';
 import { getBoard } from '@/server/function/getBoard';
-import { FullscreenOutlined } from '@ant-design/icons';
+// サーバーで描画するページでは、パッケージ全体を読み込めない
+import FullscreenOutlined from '@ant-design/icons/FullscreenOutlined';
 import { Button, Tooltip } from 'antd';
 
 import { prisma } from '@esolang-battle/db';

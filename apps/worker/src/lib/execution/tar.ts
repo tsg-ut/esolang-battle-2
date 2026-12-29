@@ -8,7 +8,7 @@ export async function createTar(files: Record<string, string | Uint8Array>): Pro
 
   const tarBufferPromise = new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
-    pack.on('data', (chunk) => chunks.push(chunk));
+    pack.on('data', (chunk) => chunks.push(chunk as Buffer));
     pack.on('error', reject);
     pack.on('end', () => resolve(Buffer.concat(chunks)));
   });
@@ -42,7 +42,8 @@ export async function extractTar(stream: any): Promise<Record<string, Buffer>> {
       // 取り出したディレクトリの直下だけを見る。プログラムが下の階層に作った同じ名前のファイルを混ぜない
       const [, fileName, ...rest] = header.name.split('/');
 
-      stream.on('data', (chunk) => {
+      stream.on('data', (data) => {
+        const chunk = data as Buffer;
         if (currentSize < MAX_FILE_SIZE) {
           const remaining = MAX_FILE_SIZE - currentSize;
           const toAdd = chunk.length > remaining ? chunk.slice(0, remaining) : chunk;
