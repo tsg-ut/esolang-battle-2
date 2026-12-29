@@ -45,9 +45,13 @@ const teamsOf = async (contestId: number) => {
   const teams = await prisma.team.findMany({
     where: { contestId },
     orderBy: { id: 'asc' },
-    include: { users: { orderBy: { name: 'asc' } } },
+    include: { members: { include: { user: true }, orderBy: { user: { name: 'asc' } } } },
   });
-  return teams.map(({ name, color, users }) => ({ name, color, users: users.map((u) => u.name) }));
+  return teams.map(({ name, color, members }) => ({
+    name,
+    color,
+    users: members.map(({ user }) => user.name),
+  }));
 };
 
 test('元と先の両方を管理する人だけが複製できる', async () => {

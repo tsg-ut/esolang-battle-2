@@ -16,6 +16,12 @@ async function lockUsers(tx: TransactionClient, userIds: string[]) {
   }
 }
 
+const toMember = (team: { id: number; contestId: number }, userId: string) => ({
+  teamId: team.id,
+  contestId: team.contestId,
+  userId,
+});
+
 /** チームに新しく加えられない理由を返す。加えられるなら null。lockUsers を呼んだ後に使う */
 async function findJoinObstacle(
   tx: TransactionClient,
@@ -28,9 +34,9 @@ async function findJoinObstacle(
       name: true,
       isAdmin: true,
       staffOf: { where: { contestId: team.contestId }, select: { userId: true } },
-      teams: {
-        where: { contestId: team.contestId, id: { not: team.id } },
-        select: { id: true, name: true },
+      memberships: {
+        where: { contestId: team.contestId, teamId: { not: team.id } },
+        select: { team: { select: { id: true, name: true } } },
       },
     },
   });
@@ -41,9 +47,9 @@ async function findJoinObstacle(
   if (user.staffOf.length > 0) {
     return `${name} はこのコンテストのスタッフか、スタッフだった人のため、チームに入れません`;
   }
-  if (user.teams.length > 0) {
-    const other = user.teams[0].name || `#${user.teams[0].id}`;
-    return `${name} は同じコンテストの別のチーム (${other}) に入っています`;
+  if (user.memberships.length > 0) {
+    const other = user.memberships[0].team;
+    return `${name} は同じコンテストの別のチーム (${other.name || `#${other.id}`}) に入っています`;
   }
   return null;
 }
@@ -69,24 +75,15 @@ export async function saveTeam(prisma: PrismaClient, id: number | null, input: T
       : await tx.team.create({ data: { ...data, contestId } });
     if (!userIds) return team;
 
-    const { users } = await tx.team.findUniqueOrThrow({
-      where: { id: team.id },
-      select: { users: { select: { id: true } } },
-    });
-    const current = new Set(users.map((user) => user.id));
+    const members = await tx.teamMember.findMany({ where: { teamId: team.id } });
+    const current = new Set(members.map((member) => member.userId));
     const added = userIds.filter((userId) => !current.has(userId));
     const removed = [...current].filter((userId) => !userIds.includes(userId));
     await lockUsers(tx, [...added, ...removed]);
     for (const userId of added) await assertCanJoin(tx, userId, team);
-    return await tx.team.update({
-      where: { id: team.id },
-      data: {
-        users: {
-          connect: added.map((userId) => ({ id: userId })),
-          disconnect: removed.map((userId) => ({ id: userId })),
-        },
-      },
-    });
+    await tx.teamMember.deleteMany({ where: { teamId: team.id, userId: { in: removed } } });
+    await tx.teamMember.createMany({ data: added.map((userId) => toMember(team, userId)) });
+    return team;
   });
 }
 
@@ -98,22 +95,26 @@ export async function copyTeams(prisma: PrismaClient, ids: number[], contestId: 
   return await prisma.$transaction(async (tx) => {
     const sources = await tx.team.findMany({
       where: { id: { in: ids } },
-      select: { name: true, color: true, users: { select: { id: true }, orderBy: { id: 'asc' } } },
+      select: {
+        name: true,
+        color: true,
+        members: { select: { userId: true }, orderBy: { userId: 'asc' } },
+      },
       orderBy: { id: 'asc' },
     });
     if (sources.length !== new Set(ids).size) throw refuse('複製するチームが見つかりません');
     await lockUsers(
       tx,
-      sources.flatMap((source) => source.users.map((user) => user.id))
+      sources.flatMap((source) => source.members.map((member) => member.userId))
     );
 
     const skipped: string[] = [];
-    for (const { name, color, users } of sources) {
+    for (const { name, color, members } of sources) {
       const team = await tx.team.create({ data: { name, color, contestId } });
-      for (const { id } of users) {
-        const obstacle = await findJoinObstacle(tx, id, team);
+      for (const { userId } of members) {
+        const obstacle = await findJoinObstacle(tx, userId, team);
         if (obstacle) skipped.push(obstacle);
-        else await tx.team.update({ where: { id: team.id }, data: { users: { connect: { id } } } });
+        else await tx.teamMember.create({ data: toMember(team, userId) });
       }
     }
     return { count: sources.length, skipped };
@@ -124,20 +125,10 @@ export async function copyTeams(prisma: PrismaClient, ids: number[], contestId: 
 export async function setUserTeams(prisma: PrismaClient, userId: string, teamIds: number[]) {
   await prisma.$transaction(async (tx) => {
     await lockUsers(tx, [userId]);
-    const { teams: before } = await tx.user.findUniqueOrThrow({
-      where: { id: userId },
-      select: { teams: { select: { id: true } } },
-    });
-    const current = new Set(before.map((team) => team.id));
+    const before = await tx.teamMember.findMany({ where: { userId } });
+    const current = new Set(before.map((member) => member.teamId));
     // 先に抜けてから入る。同じコンテストでのチームの移動も、1 回でできる
-    await tx.user.update({
-      where: { id: userId },
-      data: {
-        teams: {
-          disconnect: [...current].filter((id) => !teamIds.includes(id)).map((id) => ({ id })),
-        },
-      },
-    });
+    await tx.teamMember.deleteMany({ where: { userId, teamId: { notIn: teamIds } } });
     for (const id of new Set(teamIds)) {
       if (current.has(id)) continue;
       const team = await tx.team.findUnique({
@@ -146,7 +137,7 @@ export async function setUserTeams(prisma: PrismaClient, userId: string, teamIds
       });
       if (!team) throw refuse('チームが見つかりません');
       await assertCanJoin(tx, userId, team);
-      await tx.user.update({ where: { id: userId }, data: { teams: { connect: { id } } } });
+      await tx.teamMember.create({ data: toMember(team, userId) });
     }
   });
 }
@@ -155,7 +146,7 @@ export async function setUserTeams(prisma: PrismaClient, userId: string, teamIds
 export async function assertCanBecomeRoot(tx: TransactionClient, userId: string) {
   await lockUsers(tx, [userId]);
   const team = await tx.team.findFirst({
-    where: { users: { some: { id: userId } }, contest: { endAt: { gte: new Date() } } },
+    where: { members: { some: { userId } }, contest: { endAt: { gte: new Date() } } },
     select: { contest: { select: { name: true } } },
   });
   if (team) {
@@ -172,7 +163,7 @@ export async function appointStaff(
 ) {
   const { contestId, userId, role, grantedById } = input;
   await lockUsers(tx, [userId]);
-  const isMember = await tx.team.count({ where: { contestId, users: { some: { id: userId } } } });
+  const isMember = await tx.teamMember.count({ where: { contestId, userId } });
   if (isMember > 0) {
     throw refuse('チームのメンバーはスタッフにできません。先にチームから外してください');
   }

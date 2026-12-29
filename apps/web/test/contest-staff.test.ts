@@ -93,7 +93,7 @@ test('スタッフとチームのメンバーは、どちらを先にしても�
   await expect(setRed([red.user.id, tester.id])).rejects.toMatchObject(refused);
   await callerFor(root).adminDeleteContestStaff(target);
   await setRed([red.user.id, tester.id]);
-  expect(await prisma.user.count({ where: { teams: { some: { id: red.team.id } } } })).toBe(2);
+  expect(await prisma.teamMember.count({ where: { teamId: red.team.id } })).toBe(2);
 
   // ほかのコンテストには参加できる
   const other = await createContestFixture();

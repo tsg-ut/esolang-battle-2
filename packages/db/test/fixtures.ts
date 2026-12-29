@@ -89,13 +89,22 @@ export async function createContestFixture({
 let userCount = 0;
 
 export async function createUser(name: string, teamIds: number[] = [], isAdmin = false) {
-  return await prisma.user.create({
+  const user = await prisma.user.create({
     data: {
       name,
       email: `${name}-${++userCount}@example.com`,
       isAdmin,
-      teams: { connect: teamIds.map((id) => ({ id })) },
     },
-    include: { teams: true },
   });
+  return await setTeams(user.id, teamIds);
+}
+
+/** 1 人の所属をすべて置き換える。判定を通さずに書き込む */
+export async function setTeams(userId: string, teamIds: number[]) {
+  await prisma.teamMember.deleteMany({ where: { userId } });
+  const teams = await prisma.team.findMany({ where: { id: { in: teamIds } } });
+  await prisma.teamMember.createMany({
+    data: teams.map((team) => ({ userId, teamId: team.id, contestId: team.contestId })),
+  });
+  return { ...(await prisma.user.findUniqueOrThrow({ where: { id: userId } })), teams };
 }

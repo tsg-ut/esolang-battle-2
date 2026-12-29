@@ -6,6 +6,7 @@ import {
   createContestFixture,
   createUser,
   resetDatabase,
+  setTeams,
 } from '../../../packages/db/test/fixtures';
 import { connection, submissionQueue, testQueue, testQueueEvents } from '../src/server/queue';
 import { callerFor } from './caller';
@@ -180,15 +181,9 @@ test('提出したときのチームを記録し、所属を変えても、見�
   });
 
   const contestId = contest.id;
-  const setTeam = (userId: string, teamId: number) =>
-    prisma.user.update({
-      where: { id: userId },
-      data: { teams: { set: [{ id: teamId }] } },
-      include: { teams: true },
-    });
   const redMember = await createUser('red-member', [red.team.id]);
-  const moved = await setTeam(red.user.id, blue.team.id);
-  await setTeam(guest.id, blue.team.id);
+  const moved = await setTeams(red.user.id, [blue.team.id]);
+  await setTeams(guest.id, [blue.team.id]);
 
   const { teamStandings, userStandings } = await callerFor(moved).getStandings({ contestId });
   // 開催中に加わった人の、それまでの提出は数えない
@@ -208,7 +203,7 @@ test('提出したときのチームを記録し、所属を変えても、見�
   expect(await visibleTo(redMember)).toEqual([id]);
 
   // 所属を外しても、チームとして提出した人は順位表に残る
-  await prisma.user.update({ where: { id: red.user.id }, data: { teams: { set: [] } } });
+  await setTeams(red.user.id, []);
   const { userStandings: after } = await callerFor(redMember).getStandings({ contestId });
   expect(after.find((u) => u.userId === red.user.id)).toMatchObject({
     teamName: 'red',
@@ -217,8 +212,7 @@ test('提出したときのチームを記録し、所属を変えても、見�
 });
 
 test('チームを書かない前の版の提出にも、受け付けたときのチームを記録する', async () => {
-  const { contest, python, problem, red } = await createContestFixture();
-  const second = await prisma.team.create({ data: { color: '#0f0', contestId: contest.id } });
+  const { python, problem, red } = await createContestFixture();
   const insert = async (userId: string) => {
     const [{ teamId }] = await prisma.$queryRaw<{ teamId: number | null }[]>`
       INSERT INTO "Submission" (code, "codeLength", "submittedAt", "userId", "languageId", "problemId")
@@ -227,6 +221,4 @@ test('チームを書かない前の版の提出にも、受け付けたとき�
   };
   expect(await insert(red.user.id)).toBe(red.team.id);
   expect(await insert((await createUser('guest')).id)).toBeNull();
-  const both = await createUser('both', [red.team.id, second.id]);
-  expect(await insert(both.id)).toBeNull();
 });
