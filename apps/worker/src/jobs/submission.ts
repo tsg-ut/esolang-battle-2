@@ -14,9 +14,9 @@ import {
 } from '@esolang-battle/common';
 import { Prisma, prisma } from '@esolang-battle/db';
 
-import { runBuiltinAggregator, runBuiltinChecker } from '../lib/builtin-judge';
-import { ExecutionResult, JudgeScriptError } from '../lib/execution';
-import { runAllTestCases, runJudgeScript } from '../lib/runner';
+import { runAllTestCases, runJudgeScript } from '../lib/execution/runner';
+import { ExecutionResult, JudgeScriptError } from '../lib/execution/types';
+import { runBuiltinAggregator, runBuiltinChecker } from '../lib/judge/builtin-judge';
 import { boardUpdateQueue } from '../queue.js';
 
 const judgeInclude = {

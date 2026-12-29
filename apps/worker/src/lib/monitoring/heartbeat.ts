@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 
 import { prisma } from '@esolang-battle/db';
 
-import { connection } from '../queue';
+import { connection } from '../../queue';
 
 // docker-compose.yml の healthcheck が、このファイルの更新時刻を見る
 const HEARTBEAT_FILE = '/tmp/worker-heartbeat';

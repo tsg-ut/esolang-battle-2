@@ -1,6 +1,6 @@
 import { MAX_TIMED_OUT_CASES } from '@esolang-battle/common';
 
-import { ExecutionResult, SKIPPED_RESULT, TestCaseWithIO } from './execution';
+import { ExecutionResult, SKIPPED_RESULT, TestCaseWithIO } from './types';
 
 // 提出 1 件が同時に実行するケースの数
 const MAX_PARALLEL_CASES = 8;

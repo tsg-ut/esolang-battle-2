@@ -1,6 +1,6 @@
 import { prisma } from '@esolang-battle/db';
 
-import { runCode } from '../lib/runner';
+import { runCode } from '../lib/execution/runner';
 
 export type TestJobData = {
   code: string;

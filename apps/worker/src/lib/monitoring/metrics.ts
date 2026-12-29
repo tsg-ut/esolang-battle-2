@@ -2,7 +2,7 @@ import { Job } from 'bullmq';
 
 import { prisma } from '@esolang-battle/db';
 
-import { runInBackground } from './background';
+import { runInBackground } from '../background';
 
 type MetricTarget =
   | { kind: 'SUBMISSION'; submissionId: number }
