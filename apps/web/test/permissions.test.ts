@@ -362,11 +362,17 @@ test('コンテストを指定しない提出の一覧には、管理者以外�
   expect(await list('admin')).toHaveLength(EVERY_SUBMISSION.length);
 });
 
-test('別のコンテストのチームに所属していても、チームの提出は見られない', async () => {
-  const running = await createScene({ isPublic: true, period: 'running' });
+test('チームの提出は、同じコンテストで所属するチームのものだけが見られる', async () => {
   const other = await createContestFixture();
-  const { items } = await callerFor(other.red.user).getSubmissions({
-    contestId: running.contest.id,
-  });
-  expect(items).toEqual([]);
+  const running = await createScene({ isPublic: true, period: 'running' });
+  const contestId = running.contest.id;
+  const list = async (user: Parameters<typeof callerFor>[0]) => {
+    const { items } = await callerFor(user).getSubmissions({ contestId });
+    return items.map(({ id }) => running.submissionIds.get(id));
+  };
+  expect(await list(other.red.user)).toEqual([]);
+  // 両方のコンテストでチームに所属する人
+  expect(await list(await createUser('both', [other.red.team.id, running.blue.team.id]))).toEqual([
+    'blue',
+  ]);
 });
