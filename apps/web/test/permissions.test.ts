@@ -198,6 +198,9 @@ const CONTEST_MANAGEMENT: Record<string, [Level, (fixture: Fixture) => unknown]>
   adminDeleteContest: ['root', ({ contest }) => ({ id: contest.id })],
 };
 
+/** 2 つのコンテストの権限が必要な API。copy.test.ts で確かめる */
+const COPY_APIS = ['adminCopyProblems', 'adminCopyTeams'];
+
 const callByName = (caller: Caller, name: string, input?: unknown) =>
   outcome((caller as unknown as Record<string, (input: unknown) => Promise<unknown>>)[name](input));
 
@@ -216,7 +219,7 @@ test('すべての API に、決めたとおりの権限が必要', async () => 
   }
   expect(actual).toEqual({
     public: REQUIRED_LEVEL.public,
-    login: [...REQUIRED_LEVEL.login, ...contestApis].sort(),
+    login: [...REQUIRED_LEVEL.login, ...contestApis, ...COPY_APIS].sort(),
     root: [...REQUIRED_LEVEL.root, ...managedLists].sort(),
   });
 });

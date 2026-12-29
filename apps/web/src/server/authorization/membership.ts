@@ -16,12 +16,12 @@ async function lockUsers(tx: TransactionClient, userIds: string[]) {
   }
 }
 
-/** チームに新しく加える人を確かめる。lockUsers を呼んだ後に使う */
-async function assertCanJoin(
+/** チームに新しく加えられない理由を返す。加えられるなら null。lockUsers を呼んだ後に使う */
+async function findJoinObstacle(
   tx: TransactionClient,
   userId: string,
   team: { id: number; contestId: number }
-) {
+): Promise<string | null> {
   const user = await tx.user.findUniqueOrThrow({
     where: { id: userId },
     select: {
@@ -36,16 +36,44 @@ async function assertCanJoin(
   });
   const name = user.name ?? userId;
   if (user.isAdmin) {
-    throw refuse(`${name} は全体の管理者のため、チームに入れません`);
+    return `${name} は全体の管理者のため、チームに入れません`;
   }
   if (user.staffOf.length > 0) {
-    throw refuse(
-      `${name} はこのコンテストのスタッフか、スタッフだった人のため、チームに入れません`
-    );
+    return `${name} はこのコンテストのスタッフか、スタッフだった人のため、チームに入れません`;
   }
   if (user.teams.length > 0) {
     const other = user.teams[0].name || `#${user.teams[0].id}`;
-    throw refuse(`${name} は同じコンテストの別のチーム (${other}) に入っています`);
+    return `${name} は同じコンテストの別のチーム (${other}) に入っています`;
+  }
+  return null;
+}
+
+async function assertCanJoin(...args: Parameters<typeof findJoinObstacle>) {
+  const obstacle = await findJoinObstacle(...args);
+  if (obstacle) throw refuse(obstacle);
+}
+
+/** 同じ色のチームが同時に作られないように、チームを作るか色を変える前にロックする */
+async function lockContestTeams(tx: TransactionClient, contestId: number) {
+  await tx.$queryRaw`SELECT id FROM "Contest" WHERE id = ${contestId} FOR NO KEY UPDATE`;
+}
+
+async function assertColorIsFree(
+  tx: TransactionClient,
+  contestId: number,
+  color: string,
+  exceptTeamId?: number
+) {
+  const same = await tx.team.findFirst({
+    where: {
+      contestId,
+      id: { not: exceptTeamId },
+      color: { equals: color, mode: 'insensitive' },
+    },
+    select: { id: true },
+  });
+  if (same) {
+    throw refuse(`同じ色 (${color}) のチームがあります。盤面で見分けられる色にしてください`);
   }
 }
 
@@ -60,8 +88,7 @@ interface TeamInput {
 export async function saveTeam(prisma: PrismaClient, id: number | null, input: TeamInput) {
   const { userIds, contestId, ...data } = input;
   return await prisma.$transaction(async (tx) => {
-    // 同じ色のチームが同時に作られないようにする
-    await tx.$queryRaw`SELECT id FROM "Contest" WHERE id = ${contestId} FOR NO KEY UPDATE`;
+    await lockContestTeams(tx, contestId);
     const before = id
       ? await tx.team.findUniqueOrThrow({
           where: { id },
@@ -70,15 +97,7 @@ export async function saveTeam(prisma: PrismaClient, id: number | null, input: T
       : null;
 
     if (data.color.toLowerCase() !== before?.color.toLowerCase()) {
-      const same = await tx.team.findFirst({
-        where: {
-          contestId,
-          id: id ? { not: id } : undefined,
-          color: { equals: data.color, mode: 'insensitive' },
-        },
-        select: { id: true },
-      });
-      if (same) throw refuse('同じ色のチームがあります。盤面で見分けられる色にしてください');
+      await assertColorIsFree(tx, contestId, data.color, id ?? undefined);
     }
 
     const team = id
@@ -100,6 +119,38 @@ export async function saveTeam(prisma: PrismaClient, id: number | null, input: T
         },
       },
     });
+  });
+}
+
+/**
+ * チームを、メンバーと一緒に別のコンテストへ複製する。
+ * 先のコンテストでチームに入れない人は外し、その理由を返す
+ */
+export async function copyTeams(prisma: PrismaClient, ids: number[], contestId: number) {
+  return await prisma.$transaction(async (tx) => {
+    await lockContestTeams(tx, contestId);
+    const sources = await tx.team.findMany({
+      where: { id: { in: ids } },
+      select: { name: true, color: true, users: { select: { id: true }, orderBy: { id: 'asc' } } },
+      orderBy: { id: 'asc' },
+    });
+    if (sources.length !== new Set(ids).size) throw refuse('複製するチームが見つかりません');
+    await lockUsers(
+      tx,
+      sources.flatMap((source) => source.users.map((user) => user.id))
+    );
+
+    const skipped: string[] = [];
+    for (const { name, color, users } of sources) {
+      await assertColorIsFree(tx, contestId, color);
+      const team = await tx.team.create({ data: { name, color, contestId } });
+      for (const { id } of users) {
+        const obstacle = await findJoinObstacle(tx, id, team);
+        if (obstacle) skipped.push(obstacle);
+        else await tx.team.update({ where: { id: team.id }, data: { users: { connect: { id } } } });
+      }
+    }
+    return { count: sources.length, skipped };
   });
 }
 

@@ -21,7 +21,12 @@ import {
 import { Prisma, deleteProblem, deleteTestCase, upsertTestCase } from '@esolang-battle/db';
 
 import { manageableContests, requireContest } from '../authorization/contest';
-import { assertCanBecomeRoot, saveTeam, setUserTeams } from '../authorization/membership';
+import {
+  assertCanBecomeRoot,
+  copyTeams,
+  saveTeam,
+  setUserTeams,
+} from '../authorization/membership';
 import {
   findRestrictedScheduleChange,
   getContestVisibility,
@@ -35,6 +40,7 @@ import {
   testCaseContests,
 } from '../authorization/targets';
 import { getBoardReferences } from '../function/boardConfig';
+import { copyProblems } from '../function/copyProblems';
 import { submissionQueue } from '../queue';
 import { contestProcedure, managedListProcedure, rootProcedure, router } from '../trpc';
 
@@ -43,10 +49,19 @@ const toContestColumns = ({ visibility, ...data }: z.infer<typeof contestSetting
   ...toVisibilityColumns(visibility),
 });
 
+/** 複製元の問題かチームの ID と、複製先のコンテストの ID。元と先の両方で管理する権限が必要 */
+const copySchema = z.object({
+  ids: z.array(z.number()).min(1).max(100),
+  contestId: z.number(),
+});
+
 /** 問題やチームを別のコンテストに移すと、提出や権限の範囲が変わるため、受け付けない */
 function assertSameContest(contestIds: number[]) {
   if (contestIds.length > 1) {
-    throw new TRPCError({ code: 'BAD_REQUEST', message: '別のコンテストには移せません' });
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: '別のコンテストには移せません。複製してください',
+    });
   }
 }
 
@@ -184,10 +199,16 @@ export const adminRouter = router({
 
   // Contests
   adminGetContests: managedListProcedure.query(async ({ ctx }) => {
-    return await ctx.prisma.contest.findMany({
-      where: ctx.managedContests,
-      orderBy: { id: 'asc' },
-    });
+    const [contests, manageable] = await Promise.all([
+      ctx.prisma.contest.findMany({ where: ctx.managedContests, orderBy: { id: 'asc' } }),
+      ctx.prisma.contest.findMany({ where: manageableContests(ctx.user), select: { id: true } }),
+    ]);
+    const manageableIds = new Set(manageable.map(({ id }) => id));
+    return contests.map((contest) => ({
+      ...contest,
+      visibility: getContestVisibility(contest),
+      canManage: manageableIds.has(contest.id),
+    }));
   }),
   adminGetContest: contestProcedure(
     'viewManagement',
@@ -282,6 +303,12 @@ export const adminRouter = router({
     const { id, ...data } = input;
     return await saveTeam(ctx.prisma, id, data);
   }),
+  adminCopyTeams: contestProcedure(
+    'manage',
+    copySchema,
+    async (prisma, input) => [...(await teamContests(prisma, input.ids)), input.contestId],
+    (input) => input.contestId
+  ).mutation(async ({ ctx, input }) => await copyTeams(ctx.prisma, input.ids, input.contestId)),
   adminDeleteTeam: contestProcedure('manage', z.object({ id: z.number() }), (prisma, input) =>
     teamContests(prisma, [input.id])
   ).mutation(async ({ ctx, input }) => {
@@ -401,6 +428,12 @@ export const adminRouter = router({
         });
     return problem;
   }),
+  adminCopyProblems: contestProcedure(
+    'manage',
+    copySchema,
+    async (prisma, input) => [...(await problemContests(prisma, input.ids)), input.contestId],
+    (input) => input.contestId
+  ).mutation(async ({ ctx, input }) => await copyProblems(ctx.prisma, input.ids, input.contestId)),
   adminDeleteProblem: contestProcedure('manage', z.object({ id: z.number() }), (prisma, input) =>
     problemContests(prisma, [input.id])
   ).mutation(async ({ ctx, input }) => {
