@@ -8,7 +8,7 @@ WORKDIR /app
 FROM base AS base-builder
 WORKDIR /app
 COPY . .
-RUN pnpm install -g turbo@2.9.6
+RUN pnpm install -g turbo@2.11.17
 
 # --- Prune stage ---
 FROM base-builder AS pruner
@@ -29,7 +29,7 @@ WORKDIR /app
 COPY --from=pruner /app/out-db/json/ .
 COPY --from=pruner /app/out-db/pnpm-lock.yaml ./pnpm-lock.yaml
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store pnpm install --prod --frozen-lockfile
-RUN npm install -g prisma@7.7.0 tsx@4.19.3
+RUN npm install -g prisma@7.9.1 tsx@4.19.3
 COPY --from=builder /app/packages/db/prisma ./packages/db/prisma
 COPY --from=builder /app/packages/db/prisma.config.ts ./packages/db/
 # シード用のソースファイルをコピー
