@@ -162,42 +162,99 @@ test('イメージがない言語の提出は IE にし、後の提出の反映�
   expect(await statusOf(fixed)).toBe('AC');
 });
 
+const runCommand = (name: string, ...options: string[]) =>
+  spawnSync('node', [`dist/${name}.js`, ...options], {
+    cwd: new URL('..', import.meta.url),
+    encoding: 'utf8',
+  });
+
+const imageOf = async (id: number) =>
+  (await prisma.language.findUniqueOrThrow({ where: { id } })).dockerImageId;
+
 test('言語のイメージの版を固定し、固定した版で判定する', async () => {
   const { red, python, ...fixture } = await createContestFixture();
   const missing = await prisma.language.create({
     data: { name: 'missing', description: '', dockerImageId: 'esolang/no-such-image' },
   });
-  const pin = (...options: string[]) =>
-    spawnSync('node', ['dist/pin-images.js', ...options], {
-      cwd: new URL('..', import.meta.url),
-      encoding: 'utf8',
-    });
-  const imageOf = async (id: number) =>
-    (await prisma.language.findUniqueOrThrow({ where: { id } })).dockerImageId;
 
   // --apply がなければ、表示するだけ
-  expect(pin().stdout).toContain('変更する: esolang/python3 -> esolang/python3@sha256:');
+  expect(runCommand('pin-images').stdout).toMatch(
+    /変更する: .*: esolang\/python3 -> esolang\/python3@sha256:/
+  );
   expect(await imageOf(python.id)).toBe('esolang/python3');
 
   // 見つからないイメージがあっても、ほかの言語は固定する
-  const applied = pin('--apply');
+  const applied = runCommand('pin-images', '--apply');
   expect(applied.status).toBe(1);
-  expect(applied.stdout).toContain('失敗: esolang/no-such-image');
-  const pinned = await imageOf(python.id);
-  expect(pinned).toMatch(/^esolang\/python3@sha256:[0-9a-f]{64}$/);
+  expect(applied.stdout).toContain(`失敗: ${missing.id} (missing)`);
+  expect(await imageOf(python.id)).toMatch(/^esolang\/python3@sha256:[0-9a-f]{64}$/);
   expect(await imageOf(missing.id)).toBe('esolang/no-such-image');
 
   const id = await submit({ red, python, ...fixture }, red.user.id, ECHO);
   await waitForJudge([id]);
   expect(await statusOf(id)).toBe('AC');
+});
 
+test('言語を指定して、版を上げる、指定した版にする、前の版に戻す', async () => {
+  const { python } = await createContestFixture();
+  const other = await prisma.language.create({
+    data: { name: 'C++ (gcc)', description: '', dockerImageId: 'esolang/cpp-gcc' },
+  });
+  const pin = (...options: string[]) => {
+    const { status, stdout, stderr } = runCommand('pin-images', ...options);
+    expect(status, stdout + stderr).toBe(0);
+    return stdout;
+  };
+
+  // 記録がなければ、戻せない
+  expect(runCommand('pin-images', '--revert', 'python3', '--apply').status).toBe(1);
+
+  pin('--to', '2.5.0', 'python3', '--apply');
+  const old = await imageOf(python.id);
   // 固定済みの言語は、--update を付けたときだけ上げる
-  const old = `esolang/python3@sha256:${'0'.repeat(64)}`;
-  await prisma.language.update({ where: { id: python.id }, data: { dockerImageId: old } });
-  pin('--apply');
+  expect(pin('python3', '--apply')).toContain('変更なし');
+  pin('--update', String(python.id), '--apply');
+  const latest = await imageOf(python.id);
+  expect(latest).toMatch(/^esolang\/python3@sha256:[0-9a-f]{64}$/);
+  expect(latest).not.toBe(old);
+
+  // --apply がなければ戻さない。続けて戻すと、戻す前の版になる
+  expect(pin('--revert', 'python3')).toContain(`${latest} -> ${old}`);
+  expect(await imageOf(python.id)).toBe(latest);
+  pin('--revert', 'python3', '--apply');
   expect(await imageOf(python.id)).toBe(old);
-  pin('--apply', '--update');
-  expect(await imageOf(python.id)).toBe(pinned);
+  pin('--revert', 'python3', '--apply');
+  expect(await imageOf(python.id)).toBe(latest);
+  expect(pin('--history', String(python.id)).match(/ -> /g)).toHaveLength(4);
+
+  // 管理画面での変更からも戻せる
+  await prisma.language.update({ where: { id: python.id }, data: { dockerImageId: 'broken' } });
+  await prisma.adminLog.create({
+    data: {
+      adminId: 'admin',
+      action: 'adminUpsertLanguage',
+      input: { id: python.id, name: 'python', dockerImageId: 'broken' },
+      resultId: String(python.id),
+      succeeded: true,
+    },
+  });
+  pin('--revert', String(python.id), '--apply');
+  expect(await imageOf(python.id)).toBe(latest);
+
+  expect(pin('--tags', 'python3')).toContain('2.5.0');
+  expect(pin('--list')).toContain(`${python.id}\tpython\t${latest}\n`);
+  // 指定していない言語は変えない。指定に誤りがあれば、何も変えない
+  expect(await imageOf(other.id)).toBe('esolang/cpp-gcc');
+  for (const options of [
+    ['--update', 'c++ (gcc)', 'typo'],
+    ['--to', '2.5.0'],
+    ['--to', 'no-such-tag', 'cpp-gcc'],
+    ['--revert'],
+    ['--update', '--revert', 'cpp-gcc'],
+  ]) {
+    expect(runCommand('pin-images', ...options, '--apply').status, options.join(' ')).toBe(1);
+  }
+  expect(await imageOf(other.id)).toBe('esolang/cpp-gcc');
 });
 
 // 時間切れになる提出を 4 回実行するため、Modal では既定の 90 秒に収まらない
@@ -231,14 +288,10 @@ test('同じ提出を再判定しても、同じ結果になる', async () => {
   const before = await results();
   expect(before.map(({ status }) => status)).toEqual(['AC', 'WA', 'RE', 'TLE']);
 
-  const checkJudge = () =>
-    spawnSync('node', ['dist/check-judge.js'], {
-      cwd: new URL('..', import.meta.url),
-      encoding: 'utf8',
-    });
-  const same = checkJudge();
+  const same = runCommand('check-judge');
   expect(same.stdout).toContain('同じ 4 件、違い 0 件、時間切れによる違い 0 件');
   expect(same.status).toBe(0);
+  expect(runCommand('check-judge', 'typo').status).toBe(1);
   expect(await results()).toEqual(before);
 
   await prisma.submission.updateMany({ data: { status: 'WJ', score: null } });
@@ -249,7 +302,7 @@ test('同じ提出を再判定しても、同じ結果になる', async () => {
   // 記録と違う結果になる提出を見つける
   await prisma.execution.updateMany({ where: { submissionId: ids[1] }, data: { status: 'AC' } });
   await prisma.execution.updateMany({ where: { submissionId: ids[3] }, data: { status: 'AC' } });
-  const different = checkJudge();
+  const different = runCommand('check-judge');
   expect(different.stdout).toContain(`\n違い: 提出 ${ids[1]} `);
   expect(different.stdout).toContain(`時間切れによる違い: 提出 ${ids[3]} `);
   expect(different.stdout).toContain('同じ 2 件、違い 1 件、時間切れによる違い 1 件');
