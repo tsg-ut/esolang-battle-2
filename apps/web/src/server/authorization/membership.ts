@@ -8,7 +8,7 @@ const refuse = (message: string) => new TRPCError({ code: 'BAD_REQUEST', message
  * 利用者の行をロックする。チームの所属、スタッフの任命、Root の権限を変える処理は、
  * 互いの条件を確かめる前に必ず呼ぶ。提出の受け付け (createSubmission) とも順番が付く
  */
-async function lockUsers(tx: TransactionClient, userIds: string[]) {
+export async function lockUsers(tx: TransactionClient, userIds: string[]) {
   // 複数の処理が互いを待ち続けないように、いつも同じ順番でロックする
   for (const id of [...new Set(userIds)].sort()) {
     const rows = await tx.$queryRaw<unknown[]>`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`;
@@ -54,6 +54,25 @@ async function findJoinObstacle(
   return null;
 }
 
+/** チームに入れる。すでに入っていれば何もしない。lockUsers を呼んだ後に使う */
+export async function joinTeam(
+  tx: TransactionClient,
+  userId: string,
+  team: { id: number; contestId: number }
+) {
+  if ((await tx.teamMember.count({ where: { teamId: team.id, userId } })) > 0) return;
+  await assertCanJoin(tx, userId, team);
+  await tx.teamMember.create({ data: toMember(team, userId) });
+}
+
+/** チームから外す。外された人が、持っている招待リンクで戻れないように、リンクも無効にする */
+export async function removeMembers(tx: TransactionClient, teamId: number, userIds: string[]) {
+  if (userIds.length === 0) return;
+  await lockUsers(tx, userIds);
+  await tx.teamMember.deleteMany({ where: { teamId, userId: { in: userIds } } });
+  await tx.teamInvitation.deleteMany({ where: { teamId } });
+}
+
 async function assertCanJoin(...args: Parameters<typeof findJoinObstacle>) {
   const obstacle = await findJoinObstacle(...args);
   if (obstacle) throw refuse(obstacle);
@@ -81,7 +100,7 @@ export async function saveTeam(prisma: PrismaClient, id: number | null, input: T
     const removed = [...current].filter((userId) => !userIds.includes(userId));
     await lockUsers(tx, [...added, ...removed]);
     for (const userId of added) await assertCanJoin(tx, userId, team);
-    await tx.teamMember.deleteMany({ where: { teamId: team.id, userId: { in: removed } } });
+    await removeMembers(tx, team.id, removed);
     await tx.teamMember.createMany({ data: added.map((userId) => toMember(team, userId)) });
     return team;
   });
@@ -98,7 +117,7 @@ export async function copyTeams(prisma: PrismaClient, ids: number[], contestId: 
       select: {
         name: true,
         color: true,
-        members: { select: { userId: true }, orderBy: { userId: 'asc' } },
+        members: { select: { userId: true, isAdmin: true }, orderBy: { userId: 'asc' } },
       },
       orderBy: { id: 'asc' },
     });
@@ -111,10 +130,10 @@ export async function copyTeams(prisma: PrismaClient, ids: number[], contestId: 
     const skipped: string[] = [];
     for (const { name, color, members } of sources) {
       const team = await tx.team.create({ data: { name, color, contestId } });
-      for (const { userId } of members) {
+      for (const { userId, isAdmin } of members) {
         const obstacle = await findJoinObstacle(tx, userId, team);
         if (obstacle) skipped.push(obstacle);
-        else await tx.teamMember.create({ data: toMember(team, userId) });
+        else await tx.teamMember.create({ data: { ...toMember(team, userId), isAdmin } });
       }
     }
     return { count: sources.length, skipped };
@@ -128,16 +147,16 @@ export async function setUserTeams(prisma: PrismaClient, userId: string, teamIds
     const before = await tx.teamMember.findMany({ where: { userId } });
     const current = new Set(before.map((member) => member.teamId));
     // 先に抜けてから入る。同じコンテストでのチームの移動も、1 回でできる
-    await tx.teamMember.deleteMany({ where: { userId, teamId: { notIn: teamIds } } });
+    for (const id of current) {
+      if (!teamIds.includes(id)) await removeMembers(tx, id, [userId]);
+    }
     for (const id of new Set(teamIds)) {
-      if (current.has(id)) continue;
       const team = await tx.team.findUnique({
         where: { id },
         select: { id: true, contestId: true },
       });
       if (!team) throw refuse('チームが見つかりません');
-      await assertCanJoin(tx, userId, team);
-      await tx.teamMember.create({ data: toMember(team, userId) });
+      await joinTeam(tx, userId, team);
     }
   });
 }

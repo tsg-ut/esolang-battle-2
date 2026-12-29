@@ -4,6 +4,7 @@ import {
   type ContestAbilities,
   type ContestSchedule,
   decideContestAbilities,
+  decideTeamAbilities,
   findExposures,
   findRestrictedScheduleChange,
   getContestPhase,
@@ -148,4 +149,25 @@ test.each([
   ],
 ] as const)('保存するとすぐに見えるもの: %s', (_name, before, after, expected) => {
   expect(findExposures(before, after, new Date(NOW))).toEqual(expected);
+});
+
+test.each([
+  // 役割、所属 (admin は Team Admin)、開始前、開始後
+  [null, null, [], []],
+  [null, 'member', ['view', 'leave'], ['view']],
+  [null, 'admin', ['view', 'manage', 'invite', 'leave'], ['view']],
+  ['TESTER', null, ['view'], ['view']],
+  ['ADMIN', null, ['view', 'manage', 'invite'], ['view', 'manage']],
+  ['ROOT', null, ['view', 'manage', 'invite'], ['view', 'manage']],
+] as const)('チームでできること (役割 %s、所属 %s)', (role, membership, before, started) => {
+  for (const phase of ['BEFORE', 'RUNNING', 'AFTER'] as const) {
+    const isMember = membership !== null;
+    const contest = decideContestAbilities({ role, isMember, isPublic: true, phase });
+    const isTeamAdmin = membership === 'admin';
+    const abilities = decideTeamAbilities({ contest, isMember, isTeamAdmin, phase });
+    const allowed = Object.entries(abilities).flatMap(([name, isAllowed]) =>
+      isAllowed ? [name] : []
+    );
+    expect([phase, allowed]).toEqual([phase, phase === 'BEFORE' ? before : started]);
+  }
 });

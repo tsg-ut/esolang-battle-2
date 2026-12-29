@@ -4,6 +4,7 @@ import { contestRouter } from './contest';
 import { contestStaffRouter } from './contestStaff';
 import { problemRouter } from './problem';
 import { submissionRouter } from './submission';
+import { teamRouter } from './team';
 import { userRouter } from './user';
 
 export const appRouter = router({
@@ -13,6 +14,7 @@ export const appRouter = router({
   ...submissionRouter._def.procedures,
   ...adminRouter._def.procedures,
   ...contestStaffRouter._def.procedures,
+  ...teamRouter._def.procedures,
 });
 
 export type AppRouter = typeof appRouter;
