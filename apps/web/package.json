@@ -36,7 +36,7 @@
     "bullmq": "^5.74.1",
     "dayjs": "^1.11.20",
     "ioredis": "^5.10.1",
-    "katex": "^0.16.46",
+    "katex": "^0.16.47",
     "next": "^16.4.6",
     "next-auth": "^4.24.15",
     "prisma": "^7.8.0",
@@ -57,7 +57,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "autoprefixer": "^10.5.0",
-    "postcss": "^8.5.10",
+    "postcss": "^8.5.35",
     "tailwindcss": "^4.2.2",
     "typescript": "^6.0.3"
   }

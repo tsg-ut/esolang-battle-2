@@ -57,6 +57,42 @@ jobs:
 
       - run: pnpm test:integration
 
+  # DB の変更が、前の版 (main) のコードでも動くことを確認する。デプロイの途中と切り戻しの後は、この組み合わせで動く
+  previous-version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: previous
+
+      - id: migrations
+        run: |
+          if diff --recursive --brief previous/packages/db/prisma/migrations packages/db/prisma/migrations; then
+            echo "The database is not changed"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            rm -r previous/packages/db/prisma/migrations
+            cp -r packages/db/prisma/migrations previous/packages/db/prisma/
+          fi
+
+      - if: steps.migrations.outputs.changed
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: previous/package.json
+
+      - if: steps.migrations.outputs.changed
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - if: steps.migrations.outputs.changed
+        working-directory: previous
+        run: pnpm install --frozen-lockfile && pnpm test:integration
+
   docker-build:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -81,7 +117,7 @@ jobs:
   # 本番はビルドせず、ここで作ったイメージを使う (scripts/deploy.sh)
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [type-check, integration, docker-build]
+    needs: [type-check, integration, previous-version, docker-build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

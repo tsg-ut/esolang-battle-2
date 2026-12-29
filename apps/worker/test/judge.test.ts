@@ -1,5 +1,5 @@
 import { Queue } from 'bullmq';
-import { ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 
@@ -161,6 +161,100 @@ test('イメージがない言語の提出は IE にし、後の提出の反映�
   await waitForBoard(board.id, fixed);
   expect(await statusOf(fixed)).toBe('AC');
 });
+
+test('言語のイメージの版を固定し、固定した版で判定する', async () => {
+  const { red, python, ...fixture } = await createContestFixture();
+  const missing = await prisma.language.create({
+    data: { name: 'missing', description: '', dockerImageId: 'esolang/no-such-image' },
+  });
+  const pin = (...options: string[]) =>
+    spawnSync('node', ['dist/pin-images.js', ...options], {
+      cwd: new URL('..', import.meta.url),
+      encoding: 'utf8',
+    });
+  const imageOf = async (id: number) =>
+    (await prisma.language.findUniqueOrThrow({ where: { id } })).dockerImageId;
+
+  // --apply がなければ、表示するだけ
+  expect(pin().stdout).toContain('変更する: esolang/python3 -> esolang/python3@sha256:');
+  expect(await imageOf(python.id)).toBe('esolang/python3');
+
+  // 見つからないイメージがあっても、ほかの言語は固定する
+  const applied = pin('--apply');
+  expect(applied.status).toBe(1);
+  expect(applied.stdout).toContain('失敗: esolang/no-such-image');
+  const pinned = await imageOf(python.id);
+  expect(pinned).toMatch(/^esolang\/python3@sha256:[0-9a-f]{64}$/);
+  expect(await imageOf(missing.id)).toBe('esolang/no-such-image');
+
+  const id = await submit({ red, python, ...fixture }, red.user.id, ECHO);
+  await waitForJudge([id]);
+  expect(await statusOf(id)).toBe('AC');
+
+  // 固定済みの言語は、--update を付けたときだけ上げる
+  const old = `esolang/python3@sha256:${'0'.repeat(64)}`;
+  await prisma.language.update({ where: { id: python.id }, data: { dockerImageId: old } });
+  pin('--apply');
+  expect(await imageOf(python.id)).toBe(old);
+  pin('--apply', '--update');
+  expect(await imageOf(python.id)).toBe(pinned);
+});
+
+// 時間切れになる提出を 4 回実行するため、Modal では既定の 90 秒に収まらない
+test('同じ提出を再判定しても、同じ結果になる', async () => {
+  const fixture = await createContestFixture();
+  const user = fixture.red.user.id;
+  const ids: number[] = [];
+  for (const code of [
+    ECHO,
+    'print("sample")',
+    'import sys;sys.exit(1)',
+    `x=input();print(x)\nwhile x=="hidden":pass`,
+  ]) {
+    ids.push(await submit(fixture, user, code));
+  }
+  await waitForJudge(ids);
+
+  const results = () =>
+    prisma.submission.findMany({
+      orderBy: { id: 'asc' },
+      select: {
+        status: true,
+        score: true,
+        message: true,
+        executions: {
+          orderBy: { testcaseId: 'asc' },
+          select: { testcaseId: true, status: true, stdout: true, stderr: true, message: true },
+        },
+      },
+    });
+  const before = await results();
+  expect(before.map(({ status }) => status)).toEqual(['AC', 'WA', 'RE', 'TLE']);
+
+  const checkJudge = () =>
+    spawnSync('node', ['dist/check-judge.js'], {
+      cwd: new URL('..', import.meta.url),
+      encoding: 'utf8',
+    });
+  const same = checkJudge();
+  expect(same.stdout).toContain('同じ 4 件、違い 0 件、時間切れによる違い 0 件');
+  expect(same.status).toBe(0);
+  expect(await results()).toEqual(before);
+
+  await prisma.submission.updateMany({ data: { status: 'WJ', score: null } });
+  for (const id of ids) await submissionQueue.add('evaluate', { submissionId: id });
+  await waitForJudge(ids);
+  expect(await results()).toEqual(before);
+
+  // 記録と違う結果になる提出を見つける
+  await prisma.execution.updateMany({ where: { submissionId: ids[1] }, data: { status: 'AC' } });
+  await prisma.execution.updateMany({ where: { submissionId: ids[3] }, data: { status: 'AC' } });
+  const different = checkJudge();
+  expect(different.stdout).toContain(`\n違い: 提出 ${ids[1]} `);
+  expect(different.stdout).toContain(`時間切れによる違い: 提出 ${ids[3]} `);
+  expect(different.stdout).toContain('同じ 2 件、違い 1 件、時間切れによる違い 1 件');
+  expect(different.status).toBe(1);
+}, 240_000);
 
 const containerIds = (...options: string[]) =>
   execFileSync('docker', [

@@ -78,6 +78,18 @@ test('API の応答に、パスワードのハッシュ、連携のトークン�
   expect(JSON.stringify({ ...me, email: null })).not.toContain('SECRET');
 });
 
+test('API トークンの全体は、作成したときにだけ返す', async () => {
+  const admin = callerFor(await createUser('admin', [], true));
+  const user = await createUser('user', []);
+  const { id, token } = await admin.adminCreateApiToken({ userId: user.id, name: 'app' });
+  expect(token).toMatch(/^[0-9a-f]{64}$/);
+
+  const list = await admin.adminGetApiTokens();
+  expect(list).toMatchObject([{ id, name: 'app', tokenPrefix: token.slice(0, 8) }]);
+  expect(JSON.stringify([list, await admin.adminDeleteApiToken({ id })])).not.toContain(token);
+  expect(await admin.adminGetApiTokens()).toEqual([]);
+});
+
 test('登録したパスワードでログインできる', async () => {
   await callerFor(null).register({ email: 'a@example.com', name: 'a', password: 'long-password' });
   expect(await verifyUserLogin(prisma, 'a@example.com', 'long-password')).toMatchObject({

@@ -53,7 +53,7 @@ export default function LanguageDetailPage() {
           <Title level={4} className="mb-2 text-[10px] tracking-widest text-gray-400">
             Docker Image
           </Title>
-          <div className="flex items-center justify-between rounded bg-white p-3">
+          <div className="flex items-center justify-between rounded bg-white p-3 break-all">
             {lang.dockerImageId}
           </div>
         </div>

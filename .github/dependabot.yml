@@ -1,0 +1,26 @@
+# 依存パッケージの更新を月に 1 回、まとめて提案する。マージは CI の結果を見て行う
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: reliability
+    schedule:
+      interval: monthly
+    # 公開された直後の版は、問題が見つかることがあるため待つ
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # メジャー更新は変更が大きいため、必要になったときに手で行う
+      - dependency-name: '*'
+        update-types: [version-update:semver-major]
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: reliability
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
