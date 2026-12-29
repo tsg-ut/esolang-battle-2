@@ -66,3 +66,7 @@ docker-compose.override.yml
 # scripts/backup.sh と scripts/monitor.sh が作るもの
 /backups/
 /.monitor/
+
+# next dev が作る
+apps/web/AGENTS.md
+apps/web/CLAUDE.md
