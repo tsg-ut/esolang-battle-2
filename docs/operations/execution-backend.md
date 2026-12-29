@@ -55,17 +55,33 @@
 言語のイメージは、`esolang/python3@sha256:...` のようにダイジェストまで指定します。Docker Hub で同じ名前のイメージが更新されても、判定の環境が変わらないようにするためです。言語を追加したときと、版を上げるときに実行します。
 
 ```sh
-scripts/pin-images.sh                    # 固定する内容を表示する。何も変えない
-scripts/pin-images.sh --apply            # まだ固定していない言語を固定する
-scripts/pin-images.sh --apply --update   # 固定済みの言語も、今の版に上げる
+scripts/pin-images.sh                        # まだ固定していない言語を、今の版に固定する
+scripts/pin-images.sh --update python3       # 指定した言語を、今の版に上げる。言語を省略すると全言語
+scripts/pin-images.sh --to 2.5.0 python3     # 指定したタグかダイジェストの版にする
+scripts/pin-images.sh --revert python3       # 1 つ前の版に戻す
+
+scripts/pin-images.sh --list                 # 言語の ID、名前、今の版
+scripts/pin-images.sh --history python3      # これまでの変更
+scripts/pin-images.sh --tags python3         # 選べるタグ
 ```
 
-- 表示された内容を確かめてから `--apply` を付けます。DB のバックアップを取り、イメージを今の実行先に取り込んでから、言語の設定を書き換えます
-- 取り込めなかった言語は、変更せずに `失敗` と表示します。もう一度実行すると、残りだけを処理します
-- 開催の 24 時間前から終了までは動きません
-- 元に戻すときは、管理画面の言語の設定で、前のイメージ名を指定します
-- 版を上げた後は、[判定の結果が変わらないこと](#判定の結果が変わらないことを確かめる)を確かめます
+- 言語は、ID、名前、イメージ名 (`python3` など) で指定します。空白を含む名前は引用符で囲みます。複数を並べられます。イメージ名で指定すると、そのイメージを使うすべての言語が対象になります
+- 上の 4 つは、変更する内容を表示するだけです。確かめてから `--apply` を付けて実行します。DB のバックアップを取り、イメージを今の実行先に取り込んでから、言語の設定を書き換えます
+- 変更できなかった言語は `失敗` と表示し、終了コードが 1 になります。ほかの言語は変更されています。もう一度実行すると、残りだけを処理します
+- 言語の指定に誤りがあれば、何も変更しません
+- 開催の 24 時間前から終了までは変更できません。急ぐときは `--force` を付けます
+- 変更は、管理画面の「Operation Logs」に残ります。`--revert` は、管理画面での変更も含めて、記録にある 1 つ前の版に戻します。もう一度実行すると、戻す前の版になります
+- Docker Hub から古い版が消されていて、実行先にも残っていなければ、その版には戻せません。このときは `失敗` になり、今の版のまま変わりません
 - 実行先を切り替えると、切り替えた先でのイメージの取り込みが改めて必要になります
+
+### 1 つの言語の版を上げる手順
+
+```sh
+scripts/pin-images.sh --update python3           # 1. 変更する内容を確かめる
+scripts/pin-images.sh --update python3 --apply   # 2. 変更する
+scripts/check-judge.sh python3                   # 3. 過去の提出の判定が変わらないことを確かめる
+scripts/pin-images.sh --revert python3 --apply   # 4. 「違い」の原因が新しい版のときだけ、戻す
+```
 
 ## 判定の結果が変わらないことを確かめる
 
@@ -73,6 +89,7 @@ scripts/pin-images.sh --apply --update   # 固定済みの言語も、今の版�
 
 ```sh
 scripts/check-judge.sh                # 言語と結果の組み合わせごとに、最も新しい提出を 1 件ずつ
+scripts/check-judge.sh python3        # 指定した言語だけ。問題ごとにも 1 件ずつ選ぶ
 scripts/check-judge.sh --contest 10   # 1 つのコンテストの提出だけ
 scripts/check-judge.sh --limit 20     # 多くても 20 件
 ```

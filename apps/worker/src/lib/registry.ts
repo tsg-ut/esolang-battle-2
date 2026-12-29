@@ -49,12 +49,15 @@ async function getToken(challenge: string): Promise<string> {
   return body.token ?? body.access_token ?? '';
 }
 
-/** タグが今指しているダイジェスト */
-export async function resolveDigest({ registry, repository, tag }: ImageReference) {
-  const url = `https://${registry}/v2/${repository}/manifests/${tag}`;
+async function requestRegistry(
+  { registry, repository }: ImageReference,
+  path: string,
+  method: 'GET' | 'HEAD'
+) {
+  const url = `https://${registry}/v2/${repository}/${path}`;
   const request = (headers: Record<string, string> = {}) =>
     fetch(url, {
-      method: 'HEAD',
+      method,
       headers: { accept: MANIFEST_TYPES, ...headers },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
@@ -64,6 +67,20 @@ export async function resolveDigest({ registry, repository, tag }: ImageReferenc
     const token = await getToken(response.headers.get('www-authenticate') ?? '');
     response = await request({ authorization: `Bearer ${token}` });
   }
+  return response;
+}
+
+/** 選べるタグ */
+export async function listTags(reference: ImageReference): Promise<string[]> {
+  const response = await requestRegistry(reference, 'tags/list', 'GET');
+  if (!response.ok) throw new Error(`Failed to list the tags (${response.status})`);
+  return ((await response.json()) as { tags: string[] | null }).tags ?? [];
+}
+
+/** タグが今指しているダイジェスト。タグの代わりにダイジェストを渡すと、存在することを確かめる */
+export async function resolveDigest(reference: ImageReference) {
+  const { repository, tag } = reference;
+  const response = await requestRegistry(reference, `manifests/${tag}`, 'HEAD');
   if (!response.ok) throw new Error(`${repository}:${tag} was not found (${response.status})`);
   const digest = response.headers.get('docker-content-digest');
   if (!digest || !/^sha256:[0-9a-f]{64}$/.test(digest)) {
