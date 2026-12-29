@@ -10,6 +10,7 @@ import {
   createContestFixture,
   createUser,
   resetDatabase,
+  setTeams,
 } from '../../../packages/db/test/fixtures';
 
 const connection = { url: REDIS_CONFIG.url, ...REDIS_CONFIG.options };
@@ -107,10 +108,7 @@ test('提出の順番に盤面へ反映する', async () => {
   });
 
   // 所属を変えてから計算し直しても、提出したときのチームのまま
-  await prisma.user.update({
-    where: { id: blue.user.id },
-    data: { teams: { set: [{ id: red.team.id }] } },
-  });
+  await setTeams(blue.user.id, [red.team.id]);
   await prisma.board.update({
     where: { id: board.id },
     data: { state: {}, lastProcessedSubmissionId: null },

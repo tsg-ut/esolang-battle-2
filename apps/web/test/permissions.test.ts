@@ -274,7 +274,7 @@ const readEverything = async () =>
   JSON.stringify([
     await prisma.contest.findMany({ orderBy: { id: 'asc' } }),
     await prisma.contestStaff.findMany({ orderBy: { userId: 'asc' } }),
-    await prisma.team.findMany({ orderBy: { id: 'asc' }, include: { users: true } }),
+    await prisma.team.findMany({ orderBy: { id: 'asc' }, include: { members: true } }),
     await prisma.problem.findMany({
       orderBy: { id: 'asc' },
       include: { testCases: true, acceptedLanguages: true },

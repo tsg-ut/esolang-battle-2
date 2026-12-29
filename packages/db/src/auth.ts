@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import type { UserInfo } from '@esolang-battle/common';
 
 import type { PrismaClient } from './client';
+import { toTeams, withTeams } from './services/user';
 
 export async function verifyUserLogin(
   prisma: PrismaClient,
@@ -11,7 +12,7 @@ export async function verifyUserLogin(
 ): Promise<UserInfo | null> {
   const user = await prisma.user.findUnique({
     where: { email },
-    include: { teams: true },
+    include: withTeams,
     omit: { password: false },
   });
 
@@ -24,7 +25,7 @@ export async function verifyUserLogin(
     id: user.id,
     name: user.name || '',
     isAdmin: Boolean(user.isAdmin),
-    teams: user.teams.map((t) => ({ id: t.id, color: t.color, contestId: t.contestId })),
+    teams: toTeams(user).map((t) => ({ id: t.id, color: t.color, contestId: t.contestId })),
   };
 }
 
@@ -47,23 +48,20 @@ export async function registerUser(
       name,
       password: hashed,
     },
-    include: {
-      teams: true,
-    },
   });
 
   return {
     id: created.id,
     name: created.name || '',
     isAdmin: Boolean(created.isAdmin),
-    teams: created.teams.map((t) => ({ id: t.id, color: t.color, contestId: t.contestId })),
+    teams: [],
   };
 }
 
 export async function getUserInfo(prisma: PrismaClient, userId: string): Promise<UserInfo | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    include: { teams: true },
+    include: withTeams,
   });
 
   if (!user) return null;
@@ -72,6 +70,6 @@ export async function getUserInfo(prisma: PrismaClient, userId: string): Promise
     id: user.id,
     name: user.name || '',
     isAdmin: Boolean(user.isAdmin),
-    teams: user.teams.map((t) => ({ id: t.id, color: t.color, contestId: t.contestId })),
+    teams: toTeams(user).map((t) => ({ id: t.id, color: t.color, contestId: t.contestId })),
   };
 }

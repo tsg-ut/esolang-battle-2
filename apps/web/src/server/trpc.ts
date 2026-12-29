@@ -5,7 +5,7 @@ import { TRPCError, initTRPC } from '@trpc/server';
 import { OpenApiMeta } from 'trpc-to-openapi';
 import type { z } from 'zod';
 
-import { prisma } from '@esolang-battle/db';
+import { prisma, toTeams, withTeams } from '@esolang-battle/db';
 
 import { requireContests, viewableManagementContests } from './authorization/contest';
 import { getResultId, toLoggedInput } from './function/adminLog';
@@ -28,9 +28,7 @@ export const createContext = async (opts: { req: Request }) => {
       where: { token },
       include: {
         user: {
-          include: {
-            teams: true,
-          },
+          include: withTeams,
         },
       },
     });
@@ -45,7 +43,7 @@ export const createContext = async (opts: { req: Request }) => {
           email: apiToken.user.email,
           image: apiToken.user.image,
           isAdmin: apiToken.user.isAdmin,
-          teams: apiToken.user.teams.map((t) => ({
+          teams: toTeams(apiToken.user).map((t) => ({
             id: t.id,
             name: t.name,
             color: t.color,

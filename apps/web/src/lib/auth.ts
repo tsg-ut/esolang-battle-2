@@ -7,7 +7,7 @@ import { getClientAddress, startLoginAttempt } from '@/server/function/loginLimi
 import { PrismaAdapter } from '@auth/prisma-adapter';
 
 import { LOGIN_BLOCKED_ERROR, TeamInfo } from '@esolang-battle/common';
-import { prisma, verifyUserLogin } from '@esolang-battle/db';
+import { prisma, toTeams, verifyUserLogin, withTeams } from '@esolang-battle/db';
 
 declare module 'next-auth' {
   interface Session {
@@ -120,14 +120,7 @@ export const authOptions: NextAuthOptions = {
           name: true,
           email: true,
           isAdmin: true,
-          teams: {
-            select: {
-              id: true,
-              name: true,
-              color: true,
-              contestId: true,
-            },
-          },
+          ...withTeams,
         },
       });
 
@@ -141,7 +134,7 @@ export const authOptions: NextAuthOptions = {
         name: dbUser.name,
         email: dbUser.email,
         isAdmin: dbUser.isAdmin,
-        teams: dbUser.teams.map((t) => ({
+        teams: toTeams(dbUser).map((t) => ({
           id: t.id,
           name: t.name,
           color: t.color,
