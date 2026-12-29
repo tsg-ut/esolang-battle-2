@@ -131,30 +131,22 @@ export const authOptions: NextAuthOptions = {
         },
       });
 
-      if (dbUser) {
-        return {
-          // next-auth はログイン中のアカウント連携で、sub から現在のユーザーを特定する
-          sub: dbUser.id,
-          id: dbUser.id,
-          name: dbUser.name,
-          email: dbUser.email,
-          isAdmin: dbUser.isAdmin,
-          teams: dbUser.teams.map((t) => ({
-            id: t.id,
-            name: t.name,
-            color: t.color,
-            contestId: t.contestId,
-          })),
-        };
-      }
+      // 削除された利用者を、ログインしたままにしない。next-auth は未ログインとして扱う
+      if (!dbUser) throw new Error(`User ${userId} no longer exists`);
 
       return {
-        sub: userId,
-        id: userId,
-        name: token.name,
-        email: token.email,
-        isAdmin: (token as any).isAdmin ?? false,
-        teams: (token as any).teams ?? [],
+        // next-auth はログイン中のアカウント連携で、sub から現在のユーザーを特定する
+        sub: dbUser.id,
+        id: dbUser.id,
+        name: dbUser.name,
+        email: dbUser.email,
+        isAdmin: dbUser.isAdmin,
+        teams: dbUser.teams.map((t) => ({
+          id: t.id,
+          name: t.name,
+          color: t.color,
+          contestId: t.contestId,
+        })),
       };
     },
     async session({ session, token }) {
