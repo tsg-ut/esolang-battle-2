@@ -204,6 +204,12 @@ export const contestSettingsSchema = z.object({
   scoreOrder: z.enum(['ASC', 'DESC']),
 });
 
+/** チームのメンバーが変えられる項目 */
+export const teamProfileSchema = z.object({
+  name: z.string().trim().min(1).max(50),
+  color: z.string().regex(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i),
+});
+
 export const upsertTeamSchema = z.object({
   id: z.number().nullable(),
   name: z.string().optional(),

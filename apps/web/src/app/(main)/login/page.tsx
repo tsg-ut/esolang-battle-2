@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { SlackIcon } from '@/components/icons/SlackIcon';
 import { LoginForm } from '@/components/user/LoginForm';
 import { RegisterForm } from '@/components/user/RegisterForm';
+import { getReturnPath } from '@/utils/returnPath';
 import { SolutionOutlined, UserOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Divider, Tabs, Typography } from 'antd';
 
@@ -25,6 +26,7 @@ export default function LoginPage() {
 function LoginContent() {
   const searchParams = useSearchParams();
   const oauthError = searchParams.get('error');
+  const returnPath = getReturnPath(searchParams.get('callbackUrl'));
   const router = useRouter();
   const { data: session, status } = useSession();
   const [authMessage, setAuthMessage] = useState<{
@@ -40,7 +42,7 @@ function LoginContent() {
     if (status === 'unauthenticated') openedLoggedOut.current = true;
     if (status === 'authenticated' && session?.user?.id) {
       if (!oauthError) {
-        router.push(`/user/${session.user.id}`);
+        router.push(returnPath ?? `/user/${session.user.id}`);
       } else if (openedLoggedOut.current) {
         // Slack でのログインに失敗し、パスワードでログインした場合。続けて連携できるように設定画面を開く
         router.push('/user/settings');
@@ -49,13 +51,13 @@ function LoginContent() {
         router.push(`/user/settings?error=${encodeURIComponent(oauthError)}`);
       }
     }
-  }, [status, session, router, oauthError]);
+  }, [status, session, router, oauthError, returnPath]);
 
   const handleSuccess = (message: string) => {
     setAuthMessage({ type: 'success', text: message });
     // 少し待ってからリダイレクト（sessionの更新を待つ意味も込めて）
     if (session?.user?.id) {
-      setTimeout(() => router.push(`/user/${session.user.id}`), 500);
+      setTimeout(() => router.push(returnPath ?? `/user/${session.user.id}`), 500);
     } else {
       // まだsessionがない場合はトップか、再度useEffectでの遷移を待つ
       setTimeout(() => router.refresh(), 500);
@@ -149,7 +151,12 @@ function LoginContent() {
           <Divider>または</Divider>
 
           <div className="px-4 pb-4">
-            <Button block size="large" onClick={() => signIn('slack')} icon={<SlackIcon />}>
+            <Button
+              block
+              size="large"
+              onClick={() => signIn('slack', returnPath ? { callbackUrl: returnPath } : undefined)}
+              icon={<SlackIcon />}
+            >
               Slack でログイン / 新規登録
             </Button>
           </div>

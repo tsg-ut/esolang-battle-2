@@ -8,6 +8,8 @@ import type { z } from 'zod';
 import { prisma, toTeams, withTeams } from '@esolang-battle/db';
 
 import { requireContests, viewableManagementContests } from './authorization/contest';
+import type { TeamAbilities } from './authorization/policy';
+import { requireTeam } from './authorization/team';
 import { getResultId, toLoggedInput } from './function/adminLog';
 
 export const createContext = async (opts: { req: Request }) => {
@@ -110,6 +112,12 @@ const logMutation = t.middleware(async ({ ctx, type, path, getRawInput, next }) 
   return result;
 });
 
+function refuseApiToken(ctx: Context) {
+  if (ctx.isApiToken) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'API トークンでは管理操作ができません' });
+  }
+}
+
 /** Root だけが使える管理 API */
 export const rootProcedure = protectedProcedure
   .use(({ ctx, next }) => {
@@ -142,12 +150,7 @@ export function contestProcedure<Schema extends z.ZodType>(
       await requireContests(ctx.prisma, ctx.user, contestIds, ability);
 
       if (type === 'mutation' && !ctx.user.isAdmin) {
-        if (ctx.isApiToken) {
-          throw new TRPCError({
-            code: 'FORBIDDEN',
-            message: 'API トークンでは管理操作ができません',
-          });
-        }
+        refuseApiToken(ctx);
         // 操作の記録をコンテストごとに見せるため、1 回の操作は 1 つのコンテストに限る
         if (contestIds.length > 1 && !loggedContestIdOf) {
           throw new TRPCError({
@@ -159,6 +162,25 @@ export function contestProcedure<Schema extends z.ZodType>(
       const onlyContestId = contestIds.length === 1 ? contestIds[0] : undefined;
       const loggedContestId = loggedContestIdOf?.(input as z.output<Schema>) ?? onlyContestId;
       return next({ ctx: { contestIds, loggedContestId } });
+    })
+    .use(logMutation);
+}
+
+/**
+ * チームごとの API。変更する処理では、同じトランザクションの中で
+ * requireTeamForUpdate を呼び、時刻と権限をもう一度確かめる
+ */
+export function teamProcedure<Schema extends z.ZodType<{ teamId: number }>>(
+  ability: keyof TeamAbilities,
+  schema: Schema
+) {
+  return protectedProcedure
+    .input(schema)
+    .use(async ({ ctx, input, type, next }) => {
+      const { teamId } = input as z.output<Schema>;
+      const teamAccess = await requireTeam(ctx.prisma, ctx.user, teamId, ability);
+      if (type === 'mutation' && !ctx.user.isAdmin) refuseApiToken(ctx);
+      return next({ ctx: { teamAccess, loggedContestId: teamAccess.team.contestId } });
     })
     .use(logMutation);
 }

@@ -32,6 +32,7 @@ model User {
   submissions    Submission[]
   testedProblems Problem[]      @relation("ProblemTesters")
   memberships    TeamMember[]
+  invitations    TeamInvitation[]
   legacyTeams    Team[]         @relation("TeamToUser") /// See Team.legacyUsers
   staffOf        ContestStaff[] @relation("ContestStaffUser")
   staffGrants    ContestStaff[] @relation("ContestStaffGranter")
@@ -108,12 +109,23 @@ model Team {
   color String
 
   members     TeamMember[]
+  invitation  TeamInvitation?
   legacyUsers User[]       @relation("TeamToUser") /// For the previous version. Triggers keep it equal to TeamMember
   submissions Submission[]
   contest     Contest      @relation(fields: [contestId], references: [id])
   contestId   Int
 
   @@unique([id, contestId])
+}
+
+/// The link itself is shown only once and never stored
+model TeamInvitation {
+  team        Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  teamId      Int      @id
+  tokenHash   String   @unique
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdById String?
+  createdAt   DateTime @default(now())
 }
 
 model TeamMember {

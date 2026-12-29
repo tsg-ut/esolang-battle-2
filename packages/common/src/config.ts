@@ -59,3 +59,7 @@ export const LOGIN_ATTEMPT_LIMIT = 10;
 export const LOGIN_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 // ログインを止めているときに、認証の処理から画面へ渡すエラー
 export const LOGIN_BLOCKED_ERROR = 'LoginBlocked';
+
+// 利用者ごとに、招待リンクの発行と承諾を、それぞれこの時間にこの回数まで受け付ける
+export const INVITATION_LIMIT = 20;
+export const INVITATION_WINDOW_MS = 60 * 60 * 1000;
