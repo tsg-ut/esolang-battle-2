@@ -8,13 +8,16 @@ const ALL: (keyof ContestAbilities)[] = [
   'submit',
   'viewAllSubmissions',
   'viewHiddenCases',
+  'viewManagement',
+  'manage',
 ];
+const PARTICIPANT_ALL = ALL.filter((name) => name !== 'viewManagement' && name !== 'manage');
 
 // 仕様の表と照らし合わせられるように、計算せずに書く
 test.each([
   [null, 'PUBLIC', 'BEFORE', ['viewOverview']],
   [null, 'PUBLIC', 'RUNNING', ['viewOverview', 'viewContent', 'submit']],
-  [null, 'PUBLIC', 'AFTER', ALL],
+  [null, 'PUBLIC', 'AFTER', PARTICIPANT_ALL],
   [null, 'PRIVATE', 'BEFORE', []],
   [null, 'PRIVATE', 'RUNNING', []],
   [null, 'PRIVATE', 'AFTER', []],

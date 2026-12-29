@@ -85,63 +85,183 @@ const REQUIRED_LEVEL = {
     'adminDeleteContests',
     'adminDeleteLanguage',
     'adminDeleteLanguages',
-    'adminDeleteProblem',
-    'adminDeleteProblems',
     'adminDeleteSubmission',
     'adminDeleteSubmissions',
-    'adminDeleteTeam',
-    'adminDeleteTeams',
-    'adminDeleteTestCase',
-    'adminDeleteTestCases',
     'adminDeleteUser',
     'adminDeleteUsers',
     'adminGetApiTokens',
-    'adminGetBoard',
-    'adminGetBoardByContestId',
-    'adminGetBoards',
-    'adminGetContest',
-    'adminGetContests',
     'adminGetLanguage',
     'adminGetLanguages',
     'adminGetLogs',
-    'adminGetProblem',
-    'adminGetProblems',
-    'adminGetSubmission',
-    'adminGetSubmissions',
-    'adminGetTeam',
-    'adminGetTeams',
-    'adminGetTestCase',
-    'adminGetTestCases',
     'adminGetUser',
     'adminGetUsers',
-    'adminRecalculateBoard',
-    'adminRejudgeSubmissions',
-    'adminUpdateProblemLanguages',
     'adminUpdateSubmission',
     'adminUpdateUser',
     'adminUpdateUserTeam',
     'adminUpsertBoard',
     'adminUpsertContest',
     'adminUpsertLanguage',
-    'adminUpsertProblem',
-    'adminUpsertTeam',
-    'adminUpsertTestCase',
   ],
 };
 
+type Fixture = Awaited<ReturnType<typeof createContestFixture>> & { submissionId: number };
+
+/** 管理画面の一覧。管理できるコンテストの分だけを返す */
+const MANAGED_LISTS: Record<string, unknown> = {
+  adminGetBoards: undefined,
+  adminGetContests: undefined,
+  adminGetProblems: undefined,
+  adminGetSubmissions: undefined,
+  adminGetTeams: undefined,
+  adminGetTestCases: {},
+};
+
+/** 対象のコンテストを管理する権限が必要な API と、その入力 */
+const CONTEST_MANAGEMENT: Record<string, (fixture: Fixture) => unknown> = {
+  adminGetContest: ({ contest }) => ({ id: contest.id }),
+  adminGetTeam: ({ red }) => ({ id: red.team.id }),
+  adminGetProblem: ({ problem }) => ({ id: problem.id }),
+  adminGetTestCase: ({ problem }) => ({ id: problem.testCases[0].id }),
+  adminGetBoard: ({ board }) => ({ id: board.id }),
+  adminGetBoardByContestId: ({ contest }) => ({ contestId: contest.id }),
+  adminGetSubmission: ({ submissionId }) => ({ id: submissionId }),
+  adminUpsertTeam: ({ contest, red }) => ({
+    id: red.team.id,
+    contestId: contest.id,
+    color: '#00ff00',
+  }),
+  adminUpsertProblem: ({ contest, problem }) => ({
+    id: problem.id,
+    contestId: contest.id,
+    title: 'new',
+    problemStatement: 'new',
+  }),
+  adminUpdateProblemLanguages: ({ problem, python }) => ({
+    problemId: problem.id,
+    languageIds: [python.id],
+  }),
+  adminUpsertTestCase: ({ problem }) => ({
+    id: problem.testCases[0].id,
+    problemId: problem.id,
+    input: 'new',
+    output: 'new',
+    isSample: true,
+  }),
+  adminRecalculateBoard: ({ board }) => ({ boardId: board.id }),
+  adminRejudgeSubmissions: ({ submissionId }) => ({ ids: [submissionId] }),
+  // 削除は、ほかの操作の対象がなくならないように最後に置く
+  adminDeleteTestCase: ({ problem }) => ({ id: problem.testCases[0].id }),
+  adminDeleteTestCases: ({ problem }) => ({ ids: [problem.testCases[1].id] }),
+  adminDeleteTeam: ({ red }) => ({ id: red.team.id }),
+  adminDeleteTeams: ({ blue }) => ({ ids: [blue.team.id] }),
+  adminDeleteProblem: ({ problem }) => ({ id: problem.id }),
+  adminDeleteProblems: ({ problem }) => ({ ids: [problem.id] }),
+};
+
+const callByName = (caller: Caller, name: string, input?: unknown) =>
+  outcome((caller as unknown as Record<string, (input: unknown) => Promise<unknown>>)[name](input));
+
 test('すべての API に、決めたとおりの権限が必要', async () => {
   const { red } = await createContestFixture();
-  // 権限は入力の検証より先に確かめるため、入力なしで呼べば分かる
-  const call = (caller: Caller, name: string) =>
-    outcome((caller as unknown as Record<string, () => Promise<unknown>>)[name]());
+  const contestApis = Object.keys(CONTEST_MANAGEMENT);
+  const managedLists = Object.keys(MANAGED_LISTS);
 
+  // 入力なしで呼び、ログインと Root の権限が足りないことだけを見分ける。
+  // コンテストの管理は、対象が分からないと判定できないため、次のテストで確かめる
   const actual: Record<keyof typeof REQUIRED_LEVEL, string[]> = { public: [], login: [], root: [] };
   for (const name of Object.keys(appRouter._def.procedures).sort()) {
-    if ((await call(callerFor(null), name)) !== 'UNAUTHORIZED') actual.public.push(name);
-    else if ((await call(callerFor(red.user), name)) !== 'FORBIDDEN') actual.login.push(name);
+    if ((await callByName(callerFor(null), name)) !== 'UNAUTHORIZED') actual.public.push(name);
+    else if ((await callByName(callerFor(red.user), name)) !== 'FORBIDDEN') actual.login.push(name);
     else actual.root.push(name);
   }
-  expect(actual).toEqual(REQUIRED_LEVEL);
+  expect(actual).toEqual({
+    public: REQUIRED_LEVEL.public,
+    login: [...REQUIRED_LEVEL.login, ...contestApis].sort(),
+    root: [...REQUIRED_LEVEL.root, ...managedLists].sort(),
+  });
+});
+
+test.each([
+  { isPublic: true, period: 'before', refused: 'FORBIDDEN' },
+  { isPublic: true, period: 'running', refused: 'FORBIDDEN' },
+  { isPublic: false, period: 'running', refused: 'NOT_FOUND' },
+] as const)(
+  'コンテストの管理は、管理者だけができる (公開: $isPublic、時期: $period)',
+  async ({ refused, ...options }) => {
+    const fixture = await createContestFixture(options);
+    const { problem, python, red, contest } = fixture;
+    const admin = callerFor(await createUser('admin', [], true));
+    const { id: submissionId } = await prisma.submission.create({
+      data: {
+        code: Buffer.from('1'),
+        codeLength: 1,
+        submittedAt: contest.startAt,
+        userId: red.user.id,
+        languageId: python.id,
+        problemId: problem.id,
+      },
+    });
+    const apis = Object.entries(CONTEST_MANAGEMENT).map(
+      ([name, inputOf]) => [name, inputOf({ ...fixture, submissionId })] as const
+    );
+
+    const read = async () =>
+      JSON.stringify([
+        await prisma.contest.findMany(),
+        await prisma.team.findMany({ orderBy: { id: 'asc' } }),
+        await prisma.problem.findMany({ include: { testCases: true, acceptedLanguages: true } }),
+        await prisma.board.findMany(),
+        await prisma.submission.findMany(),
+        await prisma.adminLog.findMany(),
+      ]);
+    const before = await read();
+    for (const [name, input] of apis) {
+      expect([name, await callByName(callerFor(null), name, input)]).toEqual([
+        name,
+        'UNAUTHORIZED',
+      ]);
+      expect([name, await callByName(callerFor(red.user), name, input)]).toEqual([name, refused]);
+    }
+    for (const [name, input] of Object.entries(MANAGED_LISTS)) {
+      expect([name, await callByName(callerFor(red.user), name, input)]).toEqual([
+        name,
+        'FORBIDDEN',
+      ]);
+      expect([name, await callByName(admin, name, input)]).toEqual([name, 'ok']);
+    }
+    // 拒んだ操作は、データにも記録にも残らない
+    expect(await read()).toBe(before);
+
+    // 提出がある問題は消せないため、削除の前に提出を消す
+    for (const [name, input] of apis) {
+      if (name === 'adminDeleteTestCase') {
+        await admin.adminDeleteSubmission({ id: submissionId });
+      }
+      // adminDeleteProblem で消えているため、対象がない
+      const expected = name === 'adminDeleteProblems' ? 'NOT_FOUND' : 'ok';
+      expect([name, await callByName(admin, name, input)]).toEqual([name, expected]);
+    }
+  }
+);
+
+test('管理の対象は、入力のコンテストではなく、実際に属するコンテストで判定する', async () => {
+  const visible = await createContestFixture();
+  const hidden = await createContestFixture({ isPublic: false });
+  const caller = callerFor(visible.red.user);
+
+  // 見えているコンテストを名乗っても、非公開のコンテストのチームとして拒む
+  await expect(
+    caller.adminUpsertTeam({
+      id: hidden.red.team.id,
+      contestId: visible.contest.id,
+      color: '#00ff00',
+    })
+  ).rejects.toMatchObject({ code: expect.stringMatching(/FORBIDDEN|NOT_FOUND/) });
+  expect(
+    await outcome(caller.adminDeleteTeams({ ids: [hidden.red.team.id] })),
+    '非公開のコンテストの対象は、存在も分からない'
+  ).toBe('NOT_FOUND');
+  expect(await outcome(caller.adminDeleteTeams({ ids: [999_999] }))).toBe('NOT_FOUND');
 });
 
 // red と mate は同じチーム、blue は別のチーム、guest はチームに所属しない

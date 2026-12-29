@@ -1,12 +1,5 @@
 import type { PrismaClient } from '../client';
 
-export async function findTestCasesByProblemId(prisma: PrismaClient, problemId: number) {
-  return await prisma.testCase.findMany({
-    where: { problemId },
-    orderBy: { id: 'asc' },
-  });
-}
-
 export async function findTestCaseById(prisma: PrismaClient, id: number) {
   return await prisma.testCase.findUnique({
     where: { id },
