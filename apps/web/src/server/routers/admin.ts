@@ -570,6 +570,7 @@ export const adminRouter = router({
         code: z.string().optional(),
         languageId: z.number().optional(),
         problemId: z.number().optional(),
+        teamId: z.number().nullable().optional(), // 提出したときのチーム
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -578,6 +579,24 @@ export const adminRouter = router({
 
       if (codeBuffer && codeBuffer.length > MAX_CODE_SIZE) {
         throw new Error(`Code size exceeds limit of ${MAX_CODE_SIZE / 1024 / 1024}MB`);
+      }
+
+      if (data.teamId) {
+        const contest = await ctx.prisma.contest.findFirst({
+          where: {
+            teams: { some: { id: data.teamId } },
+            problems: {
+              some: data.problemId ? { id: data.problemId } : { submissions: { some: { id } } },
+            },
+          },
+          select: { id: true },
+        });
+        if (!contest) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: '提出と同じコンテストのチームを指定してください',
+          });
+        }
       }
 
       return await ctx.prisma.submission.update({

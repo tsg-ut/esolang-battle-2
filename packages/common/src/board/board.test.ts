@@ -16,7 +16,7 @@ const submission = (
   userId: `user-${teamId}`,
   codeLength: score,
   score,
-  user: { teams: teamId === null ? [] : [{ id: teamId, color: '', contestId: 1 }] },
+  teamId,
 });
 
 const run = (type: string, config: any, submissions: BoardSubmission[]) => {

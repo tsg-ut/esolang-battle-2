@@ -35,9 +35,7 @@ export async function getSubmittableLanguageIdsForTeam(
       userId: '',
       codeLength: 0,
       score: null,
-      user: {
-        teams: [{ id: teamId, color: '', contestId }],
-      },
+      teamId,
     };
 
     // startingPositions に含まれているか、または隣接セルを所有しているかチェック

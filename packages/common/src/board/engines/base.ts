@@ -16,8 +16,8 @@ export abstract class BaseBoardEngine<
     if (!targetCellId || !state[targetCellId]) return state;
 
     const cell = state[targetCellId];
-    const team = submission.user.teams[0];
-    if (!team) return state;
+    const { teamId } = submission;
+    if (teamId === null) return state;
 
     // 言語指定がないセルは提出による占領を許可しない（初期拠点用）
     const cellInfo = (config as any).cellInfo?.[targetCellId];
@@ -50,8 +50,8 @@ export abstract class BaseBoardEngine<
       }
     }
 
-    const isAdjacentToOwned = this.isAdjacentToTeam(config, state, targetCellId, team.id);
-    const isStartingCell = this.isStartingCell(config, targetCellId, team.id);
+    const isAdjacentToOwned = this.isAdjacentToTeam(config, state, targetCellId, teamId);
+    const isStartingCell = this.isStartingCell(config, targetCellId, teamId);
 
     if (isAdjacentToOwned || isStartingCell) {
       if (shouldReplaceOwners) {
@@ -59,14 +59,14 @@ export abstract class BaseBoardEngine<
         return {
           ...state,
           [targetCellId]: {
-            ownerTeamIds: [team.id],
+            ownerTeamIds: [teamId],
             score: subScore,
             submissionIds: [submission.id],
           },
         };
       } else if (isSameScore && allowMultiOwner) {
         // 同じスコアで複数所有を許可する場合
-        const alreadyTeamOwned = cell.ownerTeamIds.includes(team.id);
+        const alreadyTeamOwned = cell.ownerTeamIds.includes(teamId);
         const alreadySubOwned = cell.submissionIds.includes(submission.id);
 
         if (!alreadyTeamOwned || !alreadySubOwned) {
@@ -76,7 +76,7 @@ export abstract class BaseBoardEngine<
               ...cell,
               ownerTeamIds: alreadyTeamOwned
                 ? cell.ownerTeamIds
-                : [...cell.ownerTeamIds, team.id].sort(),
+                : [...cell.ownerTeamIds, teamId].sort(),
               submissionIds: alreadySubOwned
                 ? cell.submissionIds
                 : [...cell.submissionIds, submission.id],

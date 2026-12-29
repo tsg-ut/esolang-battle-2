@@ -104,9 +104,10 @@ model Team {
   name  String @default("")
   color String
 
-  users   User[]
-  contest Contest @relation(fields: [contestId], references: [id])
-  contestId Int
+  users       User[]
+  submissions Submission[]
+  contest     Contest      @relation(fields: [contestId], references: [id])
+  contestId   Int
 }
 
 enum SortOrder {
@@ -250,8 +251,15 @@ model Submission {
   problem   Problem @relation(fields: [problemId], references: [id])
   problemId Int
 
+  /// Team of the user when the submission was accepted. The board, the standings and
+  /// "submissions of my team" use this, so later changes of teams do not change them
+  team   Team? @relation(fields: [teamId], references: [id], onDelete: Restrict)
+  teamId Int?
+
   executions       Execution[]
   executionMetrics ExecutionMetric[]
+
+  @@index([teamId])
 }
 
 enum ExecutionKind {
