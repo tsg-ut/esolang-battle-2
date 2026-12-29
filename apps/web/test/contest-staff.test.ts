@@ -120,22 +120,49 @@ test('全体の管理者は、終了していないコンテストの参加者�
   await caller.adminUpdateUser({ id: red.user.id, isAdmin: true });
 });
 
-test('任命とチームへの追加が同時でも、片方だけが成功する', async () => {
-  const { contestId, admin, red } = await createScene();
-  const caller = callerFor(admin);
-  for (let i = 0; i < 5; i++) {
+test('任命、チームへの追加、Root への変更が同時でも、1 つだけが成功する', async () => {
+  const { contestId, root, admin, red } = await createScene();
+  const asRoot = callerFor(root);
+  const asAdmin = callerFor(admin);
+  const appoint = (userId: string) =>
+    asAdmin.adminAppointContestStaff({ contestId, userId, role: 'TESTER' });
+  const joinByTeam = (userId: string) =>
+    asAdmin.adminUpsertTeam({
+      id: red.team.id,
+      contestId,
+      color: red.team.color,
+      userIds: [red.user.id, userId],
+    });
+  const joinByUser = (userId: string) =>
+    asRoot.adminUpdateUserTeam({ userId, teamIds: [red.team.id] });
+  const promote = (userId: string) => asRoot.adminUpdateUser({ id: userId, isAdmin: true });
+
+  const pairs = [
+    [appoint, joinByTeam],
+    [appoint, joinByUser],
+    [promote, joinByUser],
+    [promote, joinByTeam],
+  ];
+  for (let i = 0; i < 20; i++) {
     const user = await createUser(`user-${i}`);
-    const results = await Promise.allSettled([
-      caller.adminAppointContestStaff({ contestId, userId: user.id, role: 'TESTER' }),
-      caller.adminUpsertTeam({
-        id: red.team.id,
-        contestId,
-        color: red.team.color,
-        userIds: [red.user.id, user.id],
-      }),
-    ]);
+    const results = await Promise.allSettled(pairs[i % 4].map((run) => run(user.id)));
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
   }
+});
+
+test('Contest Admin は、複数のコンテストのものを 1 回で操作できない', async () => {
+  const { root, admin, red } = await createScene();
+  const other = await createContestFixture();
+  await callerFor(root).adminAppointContestStaff({
+    contestId: other.contest.id,
+    userId: admin.id,
+    role: 'ADMIN',
+  });
+  const ids = [red.team.id, other.red.team.id];
+  await expect(callerFor(admin).adminDeleteTeams({ ids })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+  await callerFor(root).adminDeleteTeams({ ids });
 });
 
 test('1 人は同じコンテストの 1 つのチームにだけ入れ、同じ色のチームは作れない', async () => {
@@ -269,6 +296,11 @@ test('Tester は開始前に提出でき、その提出は終了後も参加者�
   expect(await visibleTo(admin)).toEqual([[id], 'answer']);
   await callerFor(admin).adminRevokeContestStaff({ contestId, userId: tester.id });
   expect(await visibleTo(tester)).toEqual([[id], 'answer']);
+
+  // 外した人には、非公開にすると、自分の提出も見せない
+  expect((await callerFor(tester).getSubmissions({})).total).toBe(1);
+  await prisma.contest.update({ where: { id: contestId }, data: { isPublic: false } });
+  expect((await callerFor(tester).getSubmissions({})).total).toBe(0);
 });
 
 test('利用者の検索は、担当するスタッフにだけ、メールアドレスを除いて返す', async () => {
