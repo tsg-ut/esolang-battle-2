@@ -12,16 +12,16 @@ const { Title, Text, Paragraph } = Typography;
 export default function ContestsPage() {
   const { data: contests, isLoading, error } = trpc.getContests.useQuery();
 
-  const getStatusTags = (startAt: string, endAt: string, isPublic: boolean) => {
+  const getStatusTags = (startAt: string, endAt: string, visibility: string) => {
     const now = dayjs();
     const start = dayjs(startAt);
     const end = dayjs(endAt);
     const tags = [];
 
-    if (!isPublic) {
+    if (visibility !== 'PUBLIC') {
       tags.push(
         <Tag key="private" color="volcano" icon={<LockOutlined />}>
-          非公開
+          {visibility === 'LIMITED' ? '限定公開' : '準備中'}
         </Tag>
       );
     }
@@ -84,7 +84,7 @@ export default function ContestsPage() {
                       <div className="flex items-center justify-between">
                         <span className="truncate">{c.name}</span>
                         <div className="flex gap-1">
-                          {getStatusTags(c.startAt, c.endAt, c.isPublic)}
+                          {getStatusTags(c.startAt, c.endAt, c.visibility)}
                         </div>
                       </div>
                     }

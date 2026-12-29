@@ -3,7 +3,9 @@ import { expect, test } from 'vitest';
 import {
   type ContestAbilities,
   type ContestSchedule,
+  type ContestVisibility,
   decideContestAbilities,
+  findExposures,
   findRestrictedScheduleChange,
   getContestPhase,
 } from './policy';
@@ -27,30 +29,57 @@ test.each([
   [null, 'PUBLIC', 'BEFORE', ['viewOverview']],
   [null, 'PUBLIC', 'RUNNING', ['viewOverview', 'viewContent', 'submit']],
   [null, 'PUBLIC', 'AFTER', PARTICIPANT_ALL],
+  [null, 'LIMITED', 'BEFORE', []],
+  [null, 'LIMITED', 'RUNNING', []],
+  [null, 'LIMITED', 'AFTER', []],
   [null, 'PRIVATE', 'BEFORE', []],
   [null, 'PRIVATE', 'RUNNING', []],
   [null, 'PRIVATE', 'AFTER', []],
   ['TESTER', 'PUBLIC', 'BEFORE', TESTER],
   ['TESTER', 'PUBLIC', 'RUNNING', TESTER],
   ['TESTER', 'PUBLIC', 'AFTER', TESTER],
+  ['TESTER', 'LIMITED', 'BEFORE', TESTER],
+  ['TESTER', 'LIMITED', 'RUNNING', TESTER],
+  ['TESTER', 'LIMITED', 'AFTER', TESTER],
   ['TESTER', 'PRIVATE', 'BEFORE', TESTER],
   ['TESTER', 'PRIVATE', 'RUNNING', TESTER],
   ['TESTER', 'PRIVATE', 'AFTER', TESTER],
   ['ADMIN', 'PUBLIC', 'BEFORE', ADMIN],
   ['ADMIN', 'PUBLIC', 'RUNNING', ADMIN],
   ['ADMIN', 'PUBLIC', 'AFTER', ADMIN],
+  ['ADMIN', 'LIMITED', 'BEFORE', ADMIN],
+  ['ADMIN', 'LIMITED', 'RUNNING', ADMIN],
+  ['ADMIN', 'LIMITED', 'AFTER', ADMIN],
   ['ADMIN', 'PRIVATE', 'BEFORE', ADMIN],
   ['ADMIN', 'PRIVATE', 'RUNNING', ADMIN],
   ['ADMIN', 'PRIVATE', 'AFTER', ADMIN],
   ['ROOT', 'PUBLIC', 'BEFORE', ALL],
   ['ROOT', 'PUBLIC', 'RUNNING', ALL],
   ['ROOT', 'PUBLIC', 'AFTER', ALL],
+  ['ROOT', 'LIMITED', 'BEFORE', ALL],
+  ['ROOT', 'LIMITED', 'RUNNING', ALL],
+  ['ROOT', 'LIMITED', 'AFTER', ALL],
   ['ROOT', 'PRIVATE', 'BEFORE', ALL],
   ['ROOT', 'PRIVATE', 'RUNNING', ALL],
   ['ROOT', 'PRIVATE', 'AFTER', ALL],
 ] as const)('ロール %s、公開状態 %s、時期 %s', (role, visibility, phase, expected) => {
-  const abilities = decideContestAbilities({ role, visibility, phase });
+  const abilities = decideContestAbilities({ role, isMember: false, visibility, phase });
   expect(Object.keys(abilities).sort()).toEqual([...ALL].sort());
+  expect(ALL.filter((name) => abilities[name])).toEqual(expected);
+});
+
+test.each([
+  ['PUBLIC', 'BEFORE', ['viewOverview']],
+  ['PUBLIC', 'RUNNING', ['viewOverview', 'viewContent', 'submit']],
+  ['PUBLIC', 'AFTER', PARTICIPANT_ALL],
+  ['LIMITED', 'BEFORE', ['viewOverview']],
+  ['LIMITED', 'RUNNING', ['viewOverview', 'viewContent', 'submit']],
+  ['LIMITED', 'AFTER', PARTICIPANT_ALL],
+  ['PRIVATE', 'BEFORE', []],
+  ['PRIVATE', 'RUNNING', []],
+  ['PRIVATE', 'AFTER', []],
+] as const)('チームのメンバー、公開状態 %s、時期 %s', (visibility, phase, expected) => {
+  const abilities = decideContestAbilities({ role: null, isMember: true, visibility, phase });
   expect(ALL.filter((name) => abilities[name])).toEqual(expected);
 });
 
@@ -62,30 +91,75 @@ test('開始と終了の時刻ちょうどは、開催中に含める', () => {
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1000 * HOUR;
-const schedule = (start: number, end: number, isPublic = true): ContestSchedule => ({
+const schedule = (
+  start: number,
+  end: number,
+  visibility: ContestVisibility = 'PUBLIC'
+): ContestSchedule => ({
   startAt: new Date(NOW + start * HOUR),
   endAt: new Date(NOW + end * HOUR),
-  isPublic,
+  visibility,
 });
 
 test.each([
   // 開始前
   ['開始を早める', schedule(5, 8), schedule(1, 8), true],
   ['開始と終了を遅らせる', schedule(5, 8), schedule(6, 9), true],
-  ['公開をやめる', schedule(5, 8), schedule(5, 8, false), true],
+  ['公開をやめる', schedule(5, 8), schedule(5, 8, 'PRIVATE'), true],
   ['すぐに終わらせる', schedule(5, 8), schedule(-2, -1), false],
   // 開催中
   ['変えない', schedule(-1, 2), schedule(-1, 2), true],
   ['開始を変える', schedule(-1, 2), schedule(1, 2), false],
   ['延長する', schedule(-1, 2), schedule(-1, 3), true],
   ['短縮する', schedule(-1, 2), schedule(-1, 1), false],
-  ['公開をやめる', schedule(-1, 2), schedule(-1, 2, false), false],
-  ['公開する', schedule(-1, 2, false), schedule(-1, 2), true],
+  ['公開をやめる', schedule(-1, 2), schedule(-1, 2, 'PRIVATE'), false],
+  ['公開する', schedule(-1, 2, 'PRIVATE'), schedule(-1, 2), true],
+  ['限定公開に広げる', schedule(-1, 2, 'PRIVATE'), schedule(-1, 2, 'LIMITED'), true],
+  ['限定公開に狭める', schedule(-1, 2), schedule(-1, 2, 'LIMITED'), false],
+  ['準備中に戻す', schedule(-1, 2, 'LIMITED'), schedule(-1, 2, 'PRIVATE'), false],
   // 終了後
   ['変えない', schedule(-3, -1), schedule(-3, -1), true],
   ['再開する', schedule(-3, -1), schedule(-3, 1), false],
-  ['公開をやめる', schedule(-3, -1), schedule(-3, -1, false), false],
-  ['公開する', schedule(-3, -1, false), schedule(-3, -1), true],
+  ['公開をやめる', schedule(-3, -1), schedule(-3, -1, 'PRIVATE'), false],
+  ['公開する', schedule(-3, -1, 'PRIVATE'), schedule(-3, -1), true],
 ] as const)('Contest Admin による時刻と公開状態の変更: %s', (_name, before, after, allowed) => {
   expect(findRestrictedScheduleChange(before, after, new Date(NOW)) === null).toBe(allowed);
+});
+
+const CONTENT = '問題、盤面、順位表';
+const RESULTS = '全チームの提出と、すべてのテストケースの入出力';
+test.each([
+  ['開始前に公開する', schedule(1, 2, 'PRIVATE'), schedule(1, 2), []],
+  ['開始前に作る', null, schedule(1, 2), []],
+  ['終わったコンテストを準備中で作る', null, schedule(-2, -1, 'PRIVATE'), []],
+  ['名前だけを変える', schedule(-1, 1), schedule(-1, 1), []],
+  ['開催中に作る', null, schedule(-1, 1), [`${CONTENT} (誰でも)`]],
+  ['すぐに開始する', schedule(1, 2), schedule(-1, 2), [`${CONTENT} (誰でも)`]],
+  [
+    '開催中に限定公開する',
+    schedule(-1, 1, 'PRIVATE'),
+    schedule(-1, 1, 'LIMITED'),
+    [`${CONTENT} (チームのメンバー)`],
+  ],
+  [
+    '開催中に限定公開から公開にする',
+    schedule(-1, 1, 'LIMITED'),
+    schedule(-1, 1),
+    [`${CONTENT} (誰でも)`],
+  ],
+  ['すぐに終わらせる', schedule(-2, 1), schedule(-2, -1), [`${RESULTS} (ログインした全員)`]],
+  [
+    '限定公開をすぐに終わらせる',
+    schedule(-2, 1, 'LIMITED'),
+    schedule(-2, -1, 'LIMITED'),
+    [`${RESULTS} (チームのメンバー)`],
+  ],
+  [
+    '終わったコンテストを公開する',
+    schedule(-2, -1, 'PRIVATE'),
+    schedule(-2, -1),
+    [`${CONTENT} (誰でも)`, `${RESULTS} (ログインした全員)`],
+  ],
+] as const)('保存するとすぐに見えるもの: %s', (_name, before, after, expected) => {
+  expect(findExposures(before, after, new Date(NOW))).toEqual(expected);
 });

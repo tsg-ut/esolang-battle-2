@@ -6,7 +6,8 @@
  */
 /** ROOT は全体の管理者 (User.isAdmin)。ほかはコンテストごとに任命する (ContestStaff) */
 export type ContestRole = 'ROOT' | 'ADMIN' | 'TESTER' | null;
-export type ContestVisibility = 'PRIVATE' | 'PUBLIC';
+/** PRIVATE (準備中) はスタッフ、LIMITED (限定公開) はチームのメンバーも見られる */
+export type ContestVisibility = 'PRIVATE' | 'LIMITED' | 'PUBLIC';
 export type ContestPhase = 'BEFORE' | 'RUNNING' | 'AFTER';
 
 export interface ContestAbilities {
@@ -27,6 +28,19 @@ export interface ContestAbilities {
   administer: boolean;
 }
 
+export function getContestVisibility(contest: {
+  isPublic: boolean;
+  isLimited: boolean;
+}): ContestVisibility {
+  if (contest.isPublic) return 'PUBLIC';
+  return contest.isLimited ? 'LIMITED' : 'PRIVATE';
+}
+
+/** getContestVisibility の逆。DB に保存する形にする */
+export function toVisibilityColumns(visibility: ContestVisibility) {
+  return { isPublic: visibility === 'PUBLIC', isLimited: visibility === 'LIMITED' };
+}
+
 export function getContestPhase(
   contest: { startAt: Date; endAt: Date },
   now = new Date()
@@ -37,15 +51,18 @@ export function getContestPhase(
 
 export function decideContestAbilities({
   role,
+  isMember,
   visibility,
   phase,
 }: {
   role: ContestRole;
+  /** このコンテストのチームに所属しているか */
+  isMember: boolean;
   visibility: ContestVisibility;
   phase: ContestPhase;
 }): ContestAbilities {
   const isStaff = role !== null;
-  const viewOverview = isStaff || visibility === 'PUBLIC';
+  const viewOverview = isStaff || visibility === 'PUBLIC' || (visibility === 'LIMITED' && isMember);
   const viewContent = isStaff || (viewOverview && phase !== 'BEFORE');
   const viewResults = isStaff || (viewContent && phase === 'AFTER');
 
@@ -64,8 +81,10 @@ export function decideContestAbilities({
 export interface ContestSchedule {
   startAt: Date;
   endAt: Date;
-  isPublic: boolean;
+  visibility: ContestVisibility;
 }
+
+const VISIBILITY_ORDER: ContestVisibility[] = ['PRIVATE', 'LIMITED', 'PUBLIC'];
 
 /**
  * administer がなければ許さない変更の理由を返す。なければ null。
@@ -86,6 +105,37 @@ export function findRestrictedScheduleChange(
   if (isStartChanged) return '開始後に、開始時刻を変える';
   if (after.endAt < before.endAt) return '開始後に、終了時刻を早める';
   if (isEndChanged && phase === 'AFTER') return '終了後に、終了時刻を変える';
-  if (before.isPublic && !after.isPublic) return '開始後に、公開範囲を狭める';
+  const [scopeBefore, scopeAfter] = [before, after].map(({ visibility }) =>
+    VISIBILITY_ORDER.indexOf(visibility)
+  );
+  if (scopeAfter < scopeBefore) return '開始後に、公開範囲を狭める';
   return null;
+}
+
+/** 変更を保存するとすぐに見えるようになるものを、画面に示す文で返す。before が null なら新規作成 */
+export function findExposures(
+  before: ContestSchedule | null,
+  after: ContestSchedule,
+  now = new Date()
+): string[] {
+  const abilitiesOf = (schedule: ContestSchedule | null, isMember: boolean) =>
+    decideContestAbilities({
+      role: null,
+      isMember,
+      visibility: schedule?.visibility ?? 'PRIVATE',
+      phase: getContestPhase(schedule ?? after, now),
+    });
+  const [memberBefore, memberAfter] = [abilitiesOf(before, true), abilitiesOf(after, true)];
+  const [othersBefore, othersAfter] = [abilitiesOf(before, false), abilitiesOf(after, false)];
+
+  return (
+    [
+      ['viewContent', '誰でも', '問題、盤面、順位表'],
+      ['viewAllSubmissions', 'ログインした全員', '全チームの提出と、すべてのテストケースの入出力'],
+    ] as const
+  ).flatMap(([ability, everyone, content]) => {
+    if (!othersBefore[ability] && othersAfter[ability]) return [`${content} (${everyone})`];
+    if (!memberBefore[ability] && memberAfter[ability]) return [`${content} (チームのメンバー)`];
+    return [];
+  });
 }

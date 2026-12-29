@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { boardSummarySchema, contestIdSchema, contestSummarySchema } from '@esolang-battle/common';
 
 import { requireContest, visibleContests } from '../authorization/contest';
+import { getContestVisibility } from '../authorization/policy';
 import { getBoard } from '../function/getBoard';
 import { getStandings } from '../function/standings';
 import { publicProcedure, router } from '../trpc';
@@ -29,6 +30,7 @@ export const contestRouter = router({
         startAt: c.startAt.toISOString(),
         endAt: c.endAt.toISOString(),
         isPublic: c.isPublic,
+        visibility: getContestVisibility(c),
       }));
     }),
   getBoard: publicProcedure
@@ -64,6 +66,7 @@ export const contestRouter = router({
       startAt: contest.startAt.toISOString(),
       endAt: contest.endAt.toISOString(),
       isPublic: contest.isPublic,
+      visibility: getContestVisibility(contest),
       scoreOrder: contest.scoreOrder,
       /** 利用者ができること。画面に出す操作を選ぶために使う */
       abilities,

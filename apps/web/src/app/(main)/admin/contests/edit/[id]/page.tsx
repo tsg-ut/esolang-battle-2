@@ -6,6 +6,8 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import { BulkDeleteButton } from '@/components/admin/BulkDeleteButton';
 import { ContestStaffTab } from '@/components/admin/ContestStaffTab';
+import { ContestVisibilitySelect } from '@/components/admin/ContestVisibilitySelect';
+import { useConfirmExposure } from '@/components/admin/useConfirmExposure';
 import { trpc } from '@/utils/trpc';
 import { DeleteOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons';
 import { DeleteButton, Edit, EditButton, useForm, useTable } from '@refinedev/antd';
@@ -14,7 +16,6 @@ import {
   App,
   Button,
   Card,
-  Checkbox,
   DatePicker,
   Form,
   Input,
@@ -31,15 +32,19 @@ import {
 import dayjs from 'dayjs';
 
 export default function ContestEdit() {
+  const confirmExposure = useConfirmExposure();
   const { formProps, saveButtonProps, form } = useForm({
     redirect: false,
+    onMutationSuccess: () => {
+      refetchContest();
+    },
   });
   const { id } = useParsed();
   const contestId = id ? Number(id) : undefined;
 
   // フォームの変更監視
   const currentValues = Form.useWatch([], form) as any;
-  const { data: initialContest } = trpc.adminGetContest.useQuery(
+  const { data: initialContest, refetch: refetchContest } = trpc.adminGetContest.useQuery(
     { id: contestId ?? 0 },
     { enabled: !!contestId }
   );
@@ -53,7 +58,7 @@ export default function ContestEdit() {
     (currentValues.name !== initialContest.name ||
       dayjs(currentValues.startAt).toISOString() !== dayjs(initialContest.startAt).toISOString() ||
       dayjs(currentValues.endAt).toISOString() !== dayjs(initialContest.endAt).toISOString() ||
-      currentValues.isPublic !== initialContest.isPublic ||
+      currentValues.visibility !== initialContest.visibility ||
       currentValues.scoreOrder !== initialContest.scoreOrder);
 
   const router = useRouter();
@@ -121,7 +126,15 @@ export default function ContestEdit() {
       <Tabs activeKey={activeTab} onChange={handleTabChange}>
         <Tabs.TabPane tab="Basic Information" key="info">
           <div style={{ padding: '16px 0' }}>
-            <Form {...formProps} layout="vertical">
+            <Form
+              {...formProps}
+              layout="vertical"
+              onFinish={async (values) => {
+                const contest = values as Parameters<typeof confirmExposure>[1];
+                if (await confirmExposure(initialContest ?? null, contest))
+                  await formProps.onFinish?.(values);
+              }}
+            >
               <Form.Item label="ID" name="id">
                 <Input disabled />
               </Form.Item>
@@ -160,8 +173,8 @@ export default function ContestEdit() {
                     ]}
                   />
                 </Form.Item>
-                <Form.Item name="isPublic" valuePropName="checked" style={{ marginTop: '32px' }}>
-                  <Checkbox>Public Visibility (visible on home page)</Checkbox>
+                <Form.Item label="Visibility" name="visibility" rules={[{ required: true }]}>
+                  <ContestVisibilitySelect />
                 </Form.Item>
               </div>
             </Form>

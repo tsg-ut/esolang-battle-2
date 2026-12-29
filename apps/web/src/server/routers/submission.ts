@@ -202,7 +202,7 @@ export const submissionRouter = router({
     }
 
     // 2. 提出できる条件のチェック
-    // 非公開・開始前のコンテストには提出できない (管理者はテストのため許可)。終了後の提出と、
+    // 見られない・開始前のコンテストには提出できない (スタッフはテストのため許可)。終了後の提出と、
     // チームに所属していない人の提出は受け付けるが、盤面・順位表には反映されない
     const problem = await ctx.prisma.problem.findUnique({
       where: { id: input.problemId },
