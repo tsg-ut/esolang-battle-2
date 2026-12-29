@@ -163,7 +163,7 @@ export async function createSubmission(
     : Buffer.from(data.code, 'utf8');
 
   return await prisma.$transaction(async (tx) => {
-    // 所属の変更 (updateMemberships) と同時に行われても、どちらかが先に終わった状態で記録する
+    // 所属の変更 (web の membership.ts) と同時に行われても、どちらかが先に終わった状態で記録する
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${data.userId} FOR SHARE`;
     const team = await tx.team.findFirst({
       where: {

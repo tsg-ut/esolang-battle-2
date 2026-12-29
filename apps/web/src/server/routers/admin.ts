@@ -1,4 +1,5 @@
 import { TRPCError } from '@trpc/server';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import {
@@ -7,24 +8,21 @@ import {
   BoardState,
   BoardType,
   MAX_CODE_SIZE,
+  contestSettingsSchema,
   listInContestSchema,
   listProblemsSchema,
   newPasswordSchema,
   updateUserTeamSchema,
-  upsertContestSchema,
   upsertLanguageSchema,
   upsertProblemSchema,
   upsertTeamSchema,
   upsertTestCaseSchema,
 } from '@esolang-battle/common';
-import {
-  createTeam,
-  deleteProblem,
-  deleteTestCase,
-  updateTeam,
-  upsertTestCase,
-} from '@esolang-battle/db';
+import { Prisma, deleteProblem, deleteTestCase, upsertTestCase } from '@esolang-battle/db';
 
+import { manageableContests, requireContest } from '../authorization/contest';
+import { assertCanBecomeRoot, saveTeam, setUserTeams } from '../authorization/membership';
+import { findRestrictedScheduleChange } from '../authorization/policy';
 import {
   boardContests,
   problemContests,
@@ -32,21 +30,52 @@ import {
   teamContests,
   testCaseContests,
 } from '../authorization/targets';
+import { getBoardReferences } from '../function/boardConfig';
 import { submissionQueue } from '../queue';
 import { contestProcedure, managedListProcedure, rootProcedure, router } from '../trpc';
 
+/** 問題やチームを別のコンテストに移すと、提出や権限の範囲が変わるため、受け付けない */
+function assertSameContest(contestIds: number[]) {
+  if (contestIds.length > 1) {
+    throw new TRPCError({ code: 'BAD_REQUEST', message: '別のコンテストには移せません' });
+  }
+}
+
+/** ほかのデータから参照されていて消せないときに、理由の分かるエラーにする */
+async function refuseIfInUse<T>(operation: Promise<T>): Promise<T> {
+  try {
+    return await operation;
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2003') {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message: '提出、テストケース、チームなどのデータが残っているため、削除できません',
+      });
+    }
+    throw err;
+  }
+}
+
 export const adminRouter = router({
   // Logs
-  adminGetLogs: rootProcedure
+  adminGetLogs: managedListProcedure
     .input(z.object({ page: z.number().int().min(1), pageSize: z.number().int().min(1).max(100) }))
     .query(async ({ ctx, input }) => {
+      // Tester は見られない。コンテストに属さない操作 (利用者の変更など) は Root だけが見られる
+      const contests = await ctx.prisma.contest.findMany({
+        where: manageableContests(ctx.user),
+        select: { id: true },
+      });
+      if (!ctx.user.isAdmin && contests.length === 0) throw new TRPCError({ code: 'FORBIDDEN' });
+      const where = ctx.user.isAdmin ? {} : { contestId: { in: contests.map(({ id }) => id) } };
       const [items, total] = await Promise.all([
         ctx.prisma.adminLog.findMany({
+          where,
           orderBy: { id: 'desc' },
           skip: (input.page - 1) * input.pageSize,
           take: input.pageSize,
         }),
-        ctx.prisma.adminLog.count(),
+        ctx.prisma.adminLog.count({ where }),
       ]);
       return {
         items: items.map((item) => ({ ...item, input: JSON.stringify(item.input) })),
@@ -112,32 +141,22 @@ export const adminRouter = router({
         const bcrypt = await import('bcryptjs');
         passwordHash = await bcrypt.hash(password, 10);
       }
-      return await ctx.prisma.user.update({
-        where: { id },
-        data: {
-          ...data,
-          password: passwordHash,
-        },
-        select: { id: true, name: true, isAdmin: true },
+      return await ctx.prisma.$transaction(async (tx) => {
+        if (data.isAdmin) await assertCanBecomeRoot(tx, id);
+        return await tx.user.update({
+          where: { id },
+          data: {
+            ...data,
+            password: passwordHash,
+          },
+          select: { id: true, name: true, isAdmin: true },
+        });
       });
     }),
   adminUpdateUserTeam: rootProcedure
     .input(updateUserTeamSchema)
     .mutation(async ({ ctx, input }) => {
-      const { userId, teamIds } = input;
-      const { findUserByIdWithTeams } = await import('@esolang-battle/db');
-      const user = await findUserByIdWithTeams(ctx.prisma, userId);
-      if (!user) throw new Error('User not found');
-
-      // 既存の所属を解除し、新しいチームを設定
-      await ctx.prisma.user.update({
-        where: { id: userId },
-        data: {
-          teams: {
-            set: teamIds.map((id) => ({ id })),
-          },
-        },
-      });
+      await setUserTeams(ctx.prisma, input.userId, input.teamIds);
       return { success: true };
     }),
   adminDeleteUser: rootProcedure
@@ -166,28 +185,52 @@ export const adminRouter = router({
     z.object({ id: z.number() }),
     (_prisma, input) => [input.id]
   ).query(async ({ ctx, input }) => {
-    return await ctx.prisma.contest.findUnique({
-      where: { id: input.id },
+    const { abilities } = await requireContest(ctx.prisma, ctx.user, input.id, 'viewManagement');
+    const contest = await ctx.prisma.contest.findUniqueOrThrow({ where: { id: input.id } });
+    return { ...contest, abilities };
+  }),
+  adminCreateContest: rootProcedure
+    .input(contestSettingsSchema)
+    .mutation(async ({ ctx, input }) => await ctx.prisma.contest.create({ data: input })),
+  adminUpdateContest: contestProcedure(
+    'manage',
+    contestSettingsSchema.extend({ id: z.number() }),
+    (_prisma, input) => [input.id]
+  ).mutation(async ({ ctx, input }) => {
+    const { id, ...data } = input;
+    return await ctx.prisma.$transaction(async (tx) => {
+      // 確かめてから保存するまでの間に、別の変更が入らないようにする
+      await tx.$queryRaw`SELECT id FROM "Contest" WHERE id = ${id} FOR UPDATE`;
+      const { abilities } = await requireContest(tx, ctx.user, id, 'manage');
+      if (!abilities.administer) {
+        const before = await tx.contest.findUniqueOrThrow({ where: { id } });
+        const reason = findRestrictedScheduleChange(before, data);
+        if (reason) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: `次の変更は、全体の管理者だけができます: ${reason}`,
+          });
+        }
+      }
+      return await tx.contest.update({ where: { id }, data });
     });
   }),
-  adminUpsertContest: rootProcedure.input(upsertContestSchema).mutation(async ({ ctx, input }) => {
-    const { id, ...data } = input;
-    if (id) {
-      return await ctx.prisma.contest.update({ where: { id }, data });
-    } else {
-      return await ctx.prisma.contest.create({ data });
-    }
-  }),
-  adminDeleteContest: rootProcedure
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.contest.delete({ where: { id: input.id } });
-    }),
-  adminDeleteContests: rootProcedure
-    .input(z.object({ ids: z.array(z.number()) }))
-    .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.contest.deleteMany({ where: { id: { in: input.ids } } });
-    }),
+  adminDeleteContest: contestProcedure(
+    'administer',
+    z.object({ id: z.number() }),
+    (_prisma, input) => [input.id]
+  ).mutation(
+    async ({ ctx, input }) =>
+      await refuseIfInUse(ctx.prisma.contest.delete({ where: { id: input.id } }))
+  ),
+  adminDeleteContests: contestProcedure(
+    'administer',
+    z.object({ ids: z.array(z.number()) }),
+    (_prisma, input) => input.ids
+  ).mutation(
+    async ({ ctx, input }) =>
+      await refuseIfInUse(ctx.prisma.contest.deleteMany({ where: { id: { in: input.ids } } }))
+  ),
 
   // Teams
   adminGetTeams: managedListProcedure
@@ -221,24 +264,21 @@ export const adminRouter = router({
     ...(input.id ? await teamContests(prisma, [input.id]) : []),
     input.contestId,
   ]).mutation(async ({ ctx, input }) => {
+    assertSameContest(ctx.contestIds);
     const { id, ...data } = input;
-    if (id) {
-      return await updateTeam(ctx.prisma, id, data);
-    } else {
-      return await createTeam(ctx.prisma, data);
-    }
+    return await saveTeam(ctx.prisma, id, data);
   }),
   adminDeleteTeam: contestProcedure('manage', z.object({ id: z.number() }), (prisma, input) =>
     teamContests(prisma, [input.id])
   ).mutation(async ({ ctx, input }) => {
-    return await ctx.prisma.team.delete({ where: { id: input.id } });
+    return await refuseIfInUse(ctx.prisma.team.delete({ where: { id: input.id } }));
   }),
   adminDeleteTeams: contestProcedure(
     'manage',
     z.object({ ids: z.array(z.number()) }),
     (prisma, input) => teamContests(prisma, input.ids)
   ).mutation(async ({ ctx, input }) => {
-    return await ctx.prisma.team.deleteMany({ where: { id: { in: input.ids } } });
+    return await refuseIfInUse(ctx.prisma.team.deleteMany({ where: { id: { in: input.ids } } }));
   }),
 
   // Languages
@@ -327,6 +367,7 @@ export const adminRouter = router({
       input.contestId,
     ]
   ).mutation(async ({ ctx, input }) => {
+    assertSameContest(ctx.contestIds);
     const { id, languageIds, ...data } = input;
     const problem = id
       ? await ctx.prisma.problem.update({
@@ -349,14 +390,14 @@ export const adminRouter = router({
   adminDeleteProblem: contestProcedure('manage', z.object({ id: z.number() }), (prisma, input) =>
     problemContests(prisma, [input.id])
   ).mutation(async ({ ctx, input }) => {
-    return await deleteProblem(ctx.prisma, input.id);
+    return await refuseIfInUse(deleteProblem(ctx.prisma, input.id));
   }),
   adminDeleteProblems: contestProcedure(
     'manage',
     z.object({ ids: z.array(z.number()) }),
     (prisma, input) => problemContests(prisma, input.ids)
   ).mutation(async ({ ctx, input }) => {
-    return await ctx.prisma.problem.deleteMany({ where: { id: { in: input.ids } } });
+    return await refuseIfInUse(ctx.prisma.problem.deleteMany({ where: { id: { in: input.ids } } }));
   }),
 
   // TestCases
@@ -392,6 +433,7 @@ export const adminRouter = router({
     ...(input.id ? await testCaseContests(prisma, [input.id]) : []),
     ...(await problemContests(prisma, [input.problemId])),
   ]).mutation(async ({ ctx, input }) => {
+    assertSameContest(ctx.contestIds);
     return await upsertTestCase(ctx.prisma, input);
   }),
   adminDeleteTestCase: contestProcedure('manage', z.object({ id: z.number() }), (prisma, input) =>
@@ -451,47 +493,70 @@ export const adminRouter = router({
       contestName: board.contest.name,
     };
   }),
-  adminUpsertBoard: rootProcedure
-    .input(
-      z.object({
-        id: z.number().nullable(),
-        contestId: z.number(),
-        type: z.string(),
-        config: z.any(),
-        state: z.any(),
-      })
-    )
-    .mutation(async ({ ctx, input }) => {
-      const { id, ...data } = input;
-
-      // ボード種別ごとのスキーマで config を検証する
-      const boardType = BoardType.safeParse(data.type);
-      if (!boardType.success) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: `Unknown board type: ${data.type}` });
-      }
-      const parsed = BoardConfigSchemas[boardType.data].safeParse(data.config);
-      if (!parsed.success) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message:
-            'Invalid board config:\n' +
-            parsed.error.issues
-              .map((issue) => `- ${issue.path.join('.') || '(root)'}: ${issue.message}`)
-              .join('\n'),
-        });
-      }
-
-      if (id) {
-        return await ctx.prisma.board.update({
-          where: { id },
-          data,
-        });
-      } else {
-        return await ctx.prisma.board.create({
-          data,
-        });
-      }
+  adminUpsertBoard: contestProcedure(
+    'manage',
+    z.object({
+      id: z.number().nullable(),
+      contestId: z.number(),
+      type: z.string(),
+      config: z.any(),
+      // 省略すると変えない。直接の編集は結果の書き換えになるため、Root だけができる
+      state: z.any().optional(),
     }),
+    async (prisma, input) => [
+      ...(input.id ? await boardContests(prisma, [input.id]) : []),
+      input.contestId,
+    ]
+  ).mutation(async ({ ctx, input }) => {
+    assertSameContest(ctx.contestIds);
+    const { id, contestId } = input;
+    const data = { type: input.type, config: input.config };
+
+    // ボード種別ごとのスキーマで config を検証する
+    const boardType = BoardType.safeParse(data.type);
+    if (!boardType.success) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: `Unknown board type: ${data.type}` });
+    }
+    const parsed = BoardConfigSchemas[boardType.data].safeParse(data.config);
+    if (!parsed.success) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message:
+          'Invalid board config:\n' +
+          parsed.error.issues
+            .map((issue) => `- ${issue.path.join('.') || '(root)'}: ${issue.message}`)
+            .join('\n'),
+      });
+    }
+
+    const references = getBoardReferences(boardType.data, parsed.data as BoardConfig);
+    const [teams, problems] = await Promise.all([
+      ctx.prisma.team.findMany({ where: { contestId }, select: { id: true } }),
+      ctx.prisma.problem.findMany({ where: { contestId }, select: { id: true } }),
+    ]);
+    const findUnknown = (ids: number[], rows: { id: number }[]) =>
+      [...new Set(ids)].filter((id) => !rows.some((row) => row.id === id));
+    const unknownTeams = findUnknown(references.teamIds, teams);
+    const unknownProblems = findUnknown(references.problemIds, problems);
+    if (unknownTeams.length > 0 || unknownProblems.length > 0) {
+      throw new TRPCError({
+        code: 'BAD_REQUEST',
+        message:
+          'このコンテストにないチームか問題を参照しています。' +
+          `チーム: ${unknownTeams.join(', ') || 'なし'}、問題: ${unknownProblems.join(', ') || 'なし'}`,
+      });
+    }
+
+    const before = id ? await ctx.prisma.board.findUniqueOrThrow({ where: { id } }) : null;
+    const state = input.state ?? before?.state ?? {};
+    if (!isDeepStrictEqual(state, before?.state ?? {})) {
+      await requireContest(ctx.prisma, ctx.user, contestId, 'administer');
+    }
+
+    return id
+      ? await ctx.prisma.board.update({ where: { id }, data: { ...data, state } })
+      : await ctx.prisma.board.create({ data: { ...data, contestId, state } });
+  }),
   adminRecalculateBoard: contestProcedure(
     'manage',
     z.object({ boardId: z.number() }),
@@ -541,73 +606,80 @@ export const adminRouter = router({
       contestName: sub.problem.contest.name,
     };
   }),
-  adminDeleteSubmission: rootProcedure
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      // executions を先に削除
-      await ctx.prisma.execution.deleteMany({ where: { submissionId: input.id } });
-      return await ctx.prisma.submission.delete({
-        where: { id: input.id },
-      });
+  adminDeleteSubmission: contestProcedure(
+    'administer',
+    z.object({ id: z.number() }),
+    (prisma, input) => submissionContests(prisma, [input.id])
+  ).mutation(async ({ ctx, input }) => {
+    // executions を先に削除
+    await ctx.prisma.execution.deleteMany({ where: { submissionId: input.id } });
+    return await ctx.prisma.submission.delete({
+      where: { id: input.id },
+    });
+  }),
+  adminDeleteSubmissions: contestProcedure(
+    'administer',
+    z.object({ ids: z.array(z.number()) }),
+    (prisma, input) => submissionContests(prisma, input.ids)
+  ).mutation(async ({ ctx, input }) => {
+    await ctx.prisma.execution.deleteMany({ where: { submissionId: { in: input.ids } } });
+    return await ctx.prisma.submission.deleteMany({
+      where: { id: { in: input.ids } },
+    });
+  }),
+  adminUpdateSubmission: contestProcedure(
+    'administer',
+    z.object({
+      id: z.number(),
+      userId: z.string().optional(),
+
+      submittedAt: z.coerce.date().optional(),
+      status: z.enum(['AC', 'WA', 'TLE', 'RE', 'WJ', 'IE']).optional(),
+      score: z.number().nullable().optional(),
+      code: z.string().optional(),
+      languageId: z.number().optional(),
+      problemId: z.number().optional(),
+      teamId: z.number().nullable().optional(), // 提出したときのチーム
     }),
-  adminDeleteSubmissions: rootProcedure
-    .input(z.object({ ids: z.array(z.number()) }))
-    .mutation(async ({ ctx, input }) => {
-      await ctx.prisma.execution.deleteMany({ where: { submissionId: { in: input.ids } } });
-      return await ctx.prisma.submission.deleteMany({
-        where: { id: { in: input.ids } },
-      });
-    }),
-  adminUpdateSubmission: rootProcedure
-    .input(
-      z.object({
-        id: z.number(),
-        userId: z.string().optional(),
+    async (prisma, input) => [
+      ...(await submissionContests(prisma, [input.id])),
+      ...(input.problemId ? await problemContests(prisma, [input.problemId]) : []),
+    ]
+  ).mutation(async ({ ctx, input }) => {
+    const { id, code, ...data } = input;
+    const codeBuffer = code !== undefined ? Buffer.from(code as string) : undefined;
 
-        submittedAt: z.coerce.date().optional(),
-        status: z.enum(['AC', 'WA', 'TLE', 'RE', 'WJ', 'IE']).optional(),
-        score: z.number().nullable().optional(),
-        code: z.string().optional(),
-        languageId: z.number().optional(),
-        problemId: z.number().optional(),
-        teamId: z.number().nullable().optional(), // 提出したときのチーム
-      })
-    )
-    .mutation(async ({ ctx, input }) => {
-      const { id, code, ...data } = input;
-      const codeBuffer = code !== undefined ? Buffer.from(code as string) : undefined;
+    if (codeBuffer && codeBuffer.length > MAX_CODE_SIZE) {
+      throw new Error(`Code size exceeds limit of ${MAX_CODE_SIZE / 1024 / 1024}MB`);
+    }
 
-      if (codeBuffer && codeBuffer.length > MAX_CODE_SIZE) {
-        throw new Error(`Code size exceeds limit of ${MAX_CODE_SIZE / 1024 / 1024}MB`);
-      }
-
-      if (data.teamId) {
-        const contest = await ctx.prisma.contest.findFirst({
-          where: {
-            teams: { some: { id: data.teamId } },
-            problems: {
-              some: data.problemId ? { id: data.problemId } : { submissions: { some: { id } } },
-            },
+    if (data.teamId) {
+      const contest = await ctx.prisma.contest.findFirst({
+        where: {
+          teams: { some: { id: data.teamId } },
+          problems: {
+            some: data.problemId ? { id: data.problemId } : { submissions: { some: { id } } },
           },
-          select: { id: true },
-        });
-        if (!contest) {
-          throw new TRPCError({
-            code: 'BAD_REQUEST',
-            message: '提出と同じコンテストのチームを指定してください',
-          });
-        }
-      }
-
-      return await ctx.prisma.submission.update({
-        where: { id },
-        data: {
-          ...data,
-          code: codeBuffer,
-          codeLength: codeBuffer ? codeBuffer.length : undefined,
         },
+        select: { id: true },
       });
-    }),
+      if (!contest) {
+        throw new TRPCError({
+          code: 'BAD_REQUEST',
+          message: '提出と同じコンテストのチームを指定してください',
+        });
+      }
+    }
+
+    return await ctx.prisma.submission.update({
+      where: { id },
+      data: {
+        ...data,
+        code: codeBuffer,
+        codeLength: codeBuffer ? codeBuffer.length : undefined,
+      },
+    });
+  }),
   adminRejudgeSubmissions: contestProcedure(
     'manage',
     z.object({ ids: z.array(z.number()) }),

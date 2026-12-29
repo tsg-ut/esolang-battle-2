@@ -32,7 +32,7 @@ test('管理者の変更だけを、成否と対象とともに記録する', as
     color: '#00ff00',
     contestId: contest.id,
   });
-  await expect(caller.adminDeleteSubmission({ id: 999 })).rejects.toThrow();
+  await expect(caller.adminDeleteLanguage({ id: 999 })).rejects.toThrow();
   await expect(callerFor(red.user).adminDeleteTeam({ id: team.id })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
@@ -45,7 +45,7 @@ test('管理者の変更だけを、成否と対象とともに記録する', as
   expect(total).toBe(3);
   expect(items).toMatchObject([
     { action: 'adminDeleteUser', adminName: 'other', resultId: admin.id, succeeded: true },
-    { action: 'adminDeleteSubmission', adminName: 'admin', input: '{"id":999}', succeeded: false },
+    { action: 'adminDeleteLanguage', adminName: 'admin', input: '{"id":999}', succeeded: false },
   ]);
   const [created] = (await callerFor(other).adminGetLogs({ page: 2, pageSize: 2 })).items;
   expect(created).toMatchObject({

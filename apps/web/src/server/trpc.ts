@@ -7,7 +7,7 @@ import type { z } from 'zod';
 
 import { prisma } from '@esolang-battle/db';
 
-import { managedContests, requireContests } from './authorization/contest';
+import { requireContests, viewableManagementContests } from './authorization/contest';
 import { getResultId, toLoggedInput } from './function/adminLog';
 
 export const createContext = async (opts: { req: Request }) => {
@@ -38,6 +38,7 @@ export const createContext = async (opts: { req: Request }) => {
     if (apiToken && (!apiToken.expiresAt || apiToken.expiresAt > new Date())) {
       return {
         prisma,
+        isApiToken: true,
         user: {
           id: apiToken.user.id,
           name: apiToken.user.name,
@@ -61,7 +62,12 @@ export const createContext = async (opts: { req: Request }) => {
   };
 };
 
-export type Context = Awaited<ReturnType<typeof createContext>>;
+export type Context = Omit<Awaited<ReturnType<typeof createContext>>, 'isApiToken'> & {
+  /** API トークンでの利用か。外部に渡したトークンで、任された管理操作をできないようにする */
+  isApiToken?: boolean;
+  /** 操作の記録に残すコンテスト */
+  loggedContestId?: number;
+};
 
 const t = initTRPC.context<Context>().meta<OpenApiMeta>().create();
 
@@ -92,6 +98,7 @@ const logMutation = t.middleware(async ({ ctx, type, path, getRawInput, next }) 
       adminName: ctx.user.name,
       action: path,
       input: toLoggedInput(await getRawInput()),
+      contestId: ctx.loggedContestId,
     },
   });
   const result = await next();
@@ -117,26 +124,46 @@ export const rootProcedure = protectedProcedure
 
 /**
  * コンテストごとの管理 API。contestIdsOf が返すすべてのコンテストで、ability が必要。
- * contestIdsOf では、対象の行からコンテストをたどる (authorization/targets.ts)
+ * contestIdsOf では、対象の行からコンテストをたどる (authorization/targets.ts)。
+ * 処理では、確かめたコンテストを ctx.contestIds で使える
  */
 export function contestProcedure<Schema extends z.ZodType>(
-  ability: 'viewManagement' | 'manage',
+  ability: 'viewManagement' | 'manage' | 'administer',
   schema: Schema,
   contestIdsOf: (prisma: Context['prisma'], input: z.output<Schema>) => Promise<number[]> | number[]
 ) {
   return protectedProcedure
     .input(schema)
-    .use(async ({ ctx, input, next }) => {
-      const contestIds = await contestIdsOf(ctx.prisma, input as z.output<Schema>);
+    .use(async ({ ctx, input, type, next }) => {
+      const contestIds = [...new Set(await contestIdsOf(ctx.prisma, input as z.output<Schema>))];
       await requireContests(ctx.prisma, ctx.user, contestIds, ability);
-      return next();
+
+      if (type === 'mutation' && !ctx.user.isAdmin) {
+        if (ctx.isApiToken) {
+          throw new TRPCError({
+            code: 'FORBIDDEN',
+            message: 'API トークンでは管理操作ができません',
+          });
+        }
+        // 操作の記録をコンテストごとに見せるため、1 回の操作は 1 つのコンテストに限る
+        if (contestIds.length > 1) {
+          throw new TRPCError({
+            code: 'BAD_REQUEST',
+            message: '複数のコンテストのものを、まとめて操作できません',
+          });
+        }
+      }
+      return next({
+        ctx: { contestIds, loggedContestId: contestIds.length === 1 ? contestIds[0] : undefined },
+      });
     })
     .use(logMutation);
 }
 
 /** 管理画面の一覧。ctx.managedContests の条件に合うコンテストのものだけを返す */
-export const managedListProcedure = protectedProcedure.use(({ ctx, next }) => {
-  const contests = managedContests(ctx.user);
-  if (!contests) throw new TRPCError({ code: 'FORBIDDEN' });
+export const managedListProcedure = protectedProcedure.use(async ({ ctx, next }) => {
+  const contests = viewableManagementContests(ctx.user);
+  const isStaff = ctx.user.isAdmin || (await ctx.prisma.contest.count({ where: contests })) > 0;
+  if (!isStaff) throw new TRPCError({ code: 'FORBIDDEN' });
   return next({ ctx: { managedContests: contests } });
 });

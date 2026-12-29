@@ -12,35 +12,37 @@ datasource db {
 
 /// Users that participate in contests and submit solutions
 model User {
-  id            String          @id @default(cuid())
+  id            String    @id @default(cuid())
   name          String?
-  email         String?         @unique
+  email         String?   @unique
   emailVerified DateTime?
   image         String?
-  providerImage String?         // Original icon from OAuth provider
-  password      String?         // For Credentials provider
-  isAdmin       Boolean         @default(false)
+  providerImage String? // Original icon from OAuth provider
+  password      String? // For Credentials provider
+  isAdmin       Boolean   @default(false)
 
   accounts      Account[]
   sessions      Session[]
   Authenticator Authenticator[]
   apiTokens     ApiToken[]
 
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  submissions   Submission[]
+  submissions    Submission[]
   testedProblems Problem[]      @relation("ProblemTesters")
-  teams         Team[]
+  teams          Team[]
+  staffOf        ContestStaff[] @relation("ContestStaffUser")
+  staffGrants    ContestStaff[] @relation("ContestStaffGranter")
 }
 
 model ApiToken {
-  id        String   @id @default(cuid())
-  token     String   @unique
-  name      String?  // Description or name for the token
+  id        String    @id @default(cuid())
+  token     String    @unique
+  name      String? // Description or name for the token
   userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
   expiresAt DateTime?
 }
 
@@ -117,16 +119,39 @@ enum SortOrder {
 
 /// A contest in which users compete by code golf
 model Contest {
-  id         Int                 @id @default(autoincrement())
+  id         Int       @id @default(autoincrement())
   name       String
   startAt    DateTime
   endAt      DateTime
-  isPublic   Boolean             @default(true)
-  scoreOrder SortOrder           @default(DESC)
+  isPublic   Boolean   @default(true)
+  scoreOrder SortOrder @default(DESC)
 
   problems Problem[]
   teams    Team[]
   board    Board?
+  staff    ContestStaff[]
+}
+
+enum ContestRole {
+  ADMIN
+  TESTER
+}
+
+/// Who runs a contest. Rows are kept after the role is taken away, because a person who may have
+/// seen the problems or the submissions of all teams must not join a team of the contest
+model ContestStaff {
+  contest     Contest     @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  contestId   Int
+  user        User        @relation("ContestStaffUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  role        ContestRole
+  grantedBy   User?       @relation("ContestStaffGranter", fields: [grantedById], references: [id], onDelete: SetNull)
+  grantedById String?
+  createdAt   DateTime    @default(now())
+  revokedAt   DateTime? /// Null while the role is active
+
+  @@id([contestId, userId])
+  @@index([userId])
 }
 
 /// Scoreboard state for a contest
@@ -134,22 +159,22 @@ model Board {
   id                        Int      @id @default(autoincrement())
   contest                   Contest  @relation(fields: [contestId], references: [id])
   contestId                 Int      @unique
-  type                      String   // "GRID", "HONEYCOMB", "CROSS_GRID"
-  config                    Json     // Static data: e.g. { width, height, cellMapping }
-  state                     Json     // Dynamic data: Record<cellId, BoardCell>
+  type                      String // "GRID", "HONEYCOMB", "CROSS_GRID"
+  config                    Json // Static data: e.g. { width, height, cellMapping }
+  state                     Json // Dynamic data: Record<cellId, BoardCell>
   lastProcessedSubmissionId Int?
   lastUpdated               DateTime @default(now())
 }
 
 /// Programming language used for submissions
 model Language {
-  id            Int      @id @default(autoincrement())
+  id            Int    @id @default(autoincrement())
   dockerImageId String
   description   String
   name          String
 
   submissions      Submission[]
-  acceptedProblems Problem[]   @relation("ProblemAcceptedLanguages")
+  acceptedProblems Problem[]    @relation("ProblemAcceptedLanguages")
 
   // Judge system relations
   problemCheckers    Problem[]  @relation("ProblemCheckerLanguage")
@@ -166,7 +191,7 @@ enum JudgeType {
 
 /// A problem to be solved in the contest
 model Problem {
-  id               Int        @id @default(autoincrement())
+  id               Int    @id @default(autoincrement())
   title            String
   problemStatement String
 
@@ -188,18 +213,18 @@ model Problem {
   aggregatorLanguageId Int?
 
   submissions Submission[]
-  testCases  TestCase[]
+  testCases   TestCase[]
 
   /// languages accepted for this problem
   acceptedLanguages Language[] @relation("ProblemAcceptedLanguages")
   /// users that act as testers for this problem
-  testers          User[]     @relation("ProblemTesters")
+  testers           User[]     @relation("ProblemTesters")
 }
 
 /// A test case for a problem
 model TestCase {
-  id     Int    @id @default(autoincrement())
-  input  Bytes
+  id                Int       @id @default(autoincrement())
+  input             Bytes
   /// checker script that looks at submission result and assigns score
   checkerScript     String?
   checkerLanguage   Language? @relation("TestCaseCheckerLanguage", fields: [checkerLanguageId], references: [id])
@@ -207,8 +232,7 @@ model TestCase {
   output            Bytes
   isSample          Boolean
 
-
-  problem   Problem   @relation(fields: [problemId], references: [id])
+  problem   Problem @relation(fields: [problemId], references: [id])
   problemId Int
 
   executions Execution[]
@@ -225,8 +249,8 @@ model Execution {
   status        ExecutionStatus
   stdout        Bytes?
   stderr        Bytes?
-  message       String?   /// Additional info from checker
-  executionTime Int       /// e.g. milliseconds
+  message       String? /// Additional info from checker
+  executionTime Int /// e.g. milliseconds
   executedAt    DateTime
 
   @@id([testcaseId, submissionId])
@@ -240,12 +264,12 @@ model Submission {
   submittedAt DateTime
   status      ExecutionStatus @default(WJ)
   score       Int?
-  message     String?         /// High-level summary from judge
+  message     String? /// High-level summary from judge
 
   language   Language @relation(fields: [languageId], references: [id])
   languageId Int
 
-  user   User @relation(fields: [userId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
   userId String
 
   problem   Problem @relation(fields: [problemId], references: [id])
@@ -272,11 +296,11 @@ enum ExecutionKind {
 model ExecutionMetric {
   id         Int           @id @default(autoincrement())
   kind       ExecutionKind
-  queuedAt   DateTime      /// When the job was added to the queue
-  startedAt  DateTime      /// When this attempt started
+  queuedAt   DateTime /// When the job was added to the queue
+  startedAt  DateTime /// When this attempt started
   finishedAt DateTime
-  timedOut   Boolean       /// The time limit was reached
-  failed     Boolean       /// The attempt failed on our side
+  timedOut   Boolean /// The time limit was reached
+  failed     Boolean /// The attempt failed on our side
 
   submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: SetNull)
   submissionId Int?
@@ -295,12 +319,14 @@ model AdminLog {
   createdAt DateTime @default(now())
   adminId   String
   adminName String?
-  action    String   /// Name of the API, e.g. adminDeleteSubmission
-  input     Json     /// Secrets are masked and large values are shortened
-  resultId  String?  /// ID of the created or changed row
+  action    String /// Name of the API, e.g. adminDeleteSubmission
+  input     Json /// Secrets are masked and large values are shortened
+  resultId  String? /// ID of the created or changed row
   succeeded Boolean? /// Null if the server stopped before the action finished
+  contestId Int? /// Null for actions that do not belong to one contest
 
   @@index([createdAt])
+  @@index([contestId])
 }
 
 /// Status of execution (e.g. AC/WA/TLE etc.)

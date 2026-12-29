@@ -195,13 +195,12 @@ export const upsertProblemSchema = z.object({
   aggregatorLanguageId: z.number().nullable().optional(),
 });
 
-export const upsertContestSchema = z.object({
-  id: z.number().nullable(),
-  name: z.string(),
+export const contestSettingsSchema = z.object({
+  name: z.string().min(1),
   startAt: z.coerce.date(),
   endAt: z.coerce.date(),
-  isPublic: z.boolean().optional(),
-  scoreOrder: z.enum(['ASC', 'DESC']).optional(),
+  isPublic: z.boolean(),
+  scoreOrder: z.enum(['ASC', 'DESC']),
 });
 
 export const upsertTeamSchema = z.object({
