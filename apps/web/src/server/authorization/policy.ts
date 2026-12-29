@@ -18,6 +18,10 @@ export interface ContestAbilities {
   viewAllSubmissions: boolean;
   /** 提出の詳細にある、サンプル以外のテストケースの入出力 */
   viewHiddenCases: boolean;
+  /** 管理画面での閲覧。すべてのテストケースとチェッカーを含む */
+  viewManagement: boolean;
+  /** 問題、テストケース、チームの変更、再判定、盤面の再計算 */
+  manage: boolean;
 }
 
 export function getContestPhase(
@@ -48,5 +52,7 @@ export function decideContestAbilities({
     submit: viewContent,
     viewAllSubmissions: viewResults,
     viewHiddenCases: viewResults,
+    viewManagement: isStaff,
+    manage: isStaff,
   };
 }

@@ -45,15 +45,33 @@ export async function requireContest(
   });
   if (!abilities.viewOverview) throw notFound;
   if (!abilities[ability]) {
-    throw phase === 'BEFORE'
-      ? new TRPCError({ code: 'NOT_FOUND', message: CONTEST_NOT_STARTED_MESSAGE })
-      : new TRPCError({ code: 'FORBIDDEN' });
+    throw abilities.viewContent || ability === 'viewManagement' || ability === 'manage'
+      ? new TRPCError({ code: 'FORBIDDEN' })
+      : new TRPCError({ code: 'NOT_FOUND', message: CONTEST_NOT_STARTED_MESSAGE });
   }
   return {
     contest,
     abilities,
     teamId: user?.teams.find((team) => team.contestId === contestId)?.id,
   };
+}
+
+/** 対象が属するすべてのコンテストで ability が許されていることを確かめる。1 つでも許されなければ拒む */
+export async function requireContests(
+  prisma: PrismaClient,
+  user: Actor,
+  contestIds: number[],
+  ability: keyof ContestAbilities
+) {
+  if (contestIds.length === 0) throw new TRPCError({ code: 'NOT_FOUND' });
+  for (const contestId of new Set(contestIds)) {
+    await requireContest(prisma, user, contestId, ability);
+  }
+}
+
+/** 管理画面で見られるコンテストの条件。viewManagement を許すコンテストと同じにする。なければ null */
+export function managedContests(user: Actor): Prisma.ContestWhereInput | null {
+  return user?.isAdmin ? {} : null;
 }
 
 /** 一覧に出すコンテストの条件。viewOverview を許すコンテストと同じにする */

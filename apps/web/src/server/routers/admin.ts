@@ -21,17 +21,23 @@ import {
   createTeam,
   deleteProblem,
   deleteTestCase,
-  findTestCasesByProblemId,
   updateTeam,
   upsertTestCase,
 } from '@esolang-battle/db';
 
+import {
+  boardContests,
+  problemContests,
+  submissionContests,
+  teamContests,
+  testCaseContests,
+} from '../authorization/targets';
 import { submissionQueue } from '../queue';
-import { adminProcedure, router } from '../trpc';
+import { contestProcedure, managedListProcedure, rootProcedure, router } from '../trpc';
 
 export const adminRouter = router({
   // Logs
-  adminGetLogs: adminProcedure
+  adminGetLogs: rootProcedure
     .input(z.object({ page: z.number().int().min(1), pageSize: z.number().int().min(1).max(100) }))
     .query(async ({ ctx, input }) => {
       const [items, total] = await Promise.all([
@@ -49,13 +55,13 @@ export const adminRouter = router({
     }),
 
   // Users
-  adminGetUsers: adminProcedure.query(async ({ ctx }) => {
+  adminGetUsers: rootProcedure.query(async ({ ctx }) => {
     return await ctx.prisma.user.findMany({
       orderBy: { id: 'asc' },
       select: { id: true, name: true, isAdmin: true, teams: true },
     });
   }),
-  adminGetUser: adminProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
+  adminGetUser: rootProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
     const { findUserByIdWithTeams } = await import('@esolang-battle/db');
     const user = await findUserByIdWithTeams(ctx.prisma, input.id);
     if (!user) throw new Error('User not found');
@@ -72,7 +78,7 @@ export const adminRouter = router({
       teamIds: user.teams.map((t) => t.id),
     };
   }),
-  adminCreateUser: adminProcedure
+  adminCreateUser: rootProcedure
     .input(
       z.object({
         email: z.email(),
@@ -89,7 +95,7 @@ export const adminRouter = router({
       }
       return user;
     }),
-  adminUpdateUser: adminProcedure
+  adminUpdateUser: rootProcedure
     .input(
       z.object({
         id: z.string(),
@@ -115,7 +121,7 @@ export const adminRouter = router({
         select: { id: true, name: true, isAdmin: true },
       });
     }),
-  adminUpdateUserTeam: adminProcedure
+  adminUpdateUserTeam: rootProcedure
     .input(updateUserTeamSchema)
     .mutation(async ({ ctx, input }) => {
       const { userId, teamIds } = input;
@@ -134,7 +140,7 @@ export const adminRouter = router({
       });
       return { success: true };
     }),
-  adminDeleteUser: adminProcedure
+  adminDeleteUser: rootProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.prisma.user.delete({
@@ -142,24 +148,29 @@ export const adminRouter = router({
         select: { id: true },
       });
     }),
-  adminDeleteUsers: adminProcedure
+  adminDeleteUsers: rootProcedure
     .input(z.object({ ids: z.array(z.string()) }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.prisma.user.deleteMany({ where: { id: { in: input.ids } } });
     }),
 
   // Contests
-  adminGetContests: adminProcedure.query(async ({ ctx }) => {
-    return await ctx.prisma.contest.findMany({ orderBy: { id: 'asc' } });
+  adminGetContests: managedListProcedure.query(async ({ ctx }) => {
+    return await ctx.prisma.contest.findMany({
+      where: ctx.managedContests,
+      orderBy: { id: 'asc' },
+    });
   }),
-  adminGetContest: adminProcedure
-    .input(z.object({ id: z.number() }))
-    .query(async ({ ctx, input }) => {
-      return await ctx.prisma.contest.findUnique({
-        where: { id: input.id },
-      });
-    }),
-  adminUpsertContest: adminProcedure.input(upsertContestSchema).mutation(async ({ ctx, input }) => {
+  adminGetContest: contestProcedure(
+    'viewManagement',
+    z.object({ id: z.number() }),
+    (_prisma, input) => [input.id]
+  ).query(async ({ ctx, input }) => {
+    return await ctx.prisma.contest.findUnique({
+      where: { id: input.id },
+    });
+  }),
+  adminUpsertContest: rootProcedure.input(upsertContestSchema).mutation(async ({ ctx, input }) => {
     const { id, ...data } = input;
     if (id) {
       return await ctx.prisma.contest.update({ where: { id }, data });
@@ -167,23 +178,23 @@ export const adminRouter = router({
       return await ctx.prisma.contest.create({ data });
     }
   }),
-  adminDeleteContest: adminProcedure
+  adminDeleteContest: rootProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.prisma.contest.delete({ where: { id: input.id } });
     }),
-  adminDeleteContests: adminProcedure
+  adminDeleteContests: rootProcedure
     .input(z.object({ ids: z.array(z.number()) }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.prisma.contest.deleteMany({ where: { id: { in: input.ids } } });
     }),
 
   // Teams
-  adminGetTeams: adminProcedure
+  adminGetTeams: managedListProcedure
     .input(listInContestSchema.optional())
     .query(async ({ ctx, input }) => {
       const teams = await ctx.prisma.team.findMany({
-        where: input?.contestId ? { contestId: input.contestId } : {},
+        where: { contestId: input?.contestId, contest: ctx.managedContests },
         orderBy: { id: 'asc' },
         include: { contest: true },
       });
@@ -192,7 +203,9 @@ export const adminRouter = router({
         contestName: t.contest.name,
       }));
     }),
-  adminGetTeam: adminProcedure.input(z.object({ id: z.number() })).query(async ({ ctx, input }) => {
+  adminGetTeam: contestProcedure('viewManagement', z.object({ id: z.number() }), (prisma, input) =>
+    teamContests(prisma, [input.id])
+  ).query(async ({ ctx, input }) => {
     const team = await ctx.prisma.team.findUnique({
       where: { id: input.id },
       include: { contest: true, users: { select: { id: true, name: true } } },
@@ -204,7 +217,10 @@ export const adminRouter = router({
       userIds: team.users.map((u) => u.id),
     };
   }),
-  adminUpsertTeam: adminProcedure.input(upsertTeamSchema).mutation(async ({ ctx, input }) => {
+  adminUpsertTeam: contestProcedure('manage', upsertTeamSchema, async (prisma, input) => [
+    ...(input.id ? await teamContests(prisma, [input.id]) : []),
+    input.contestId,
+  ]).mutation(async ({ ctx, input }) => {
     const { id, ...data } = input;
     if (id) {
       return await updateTeam(ctx.prisma, id, data);
@@ -212,27 +228,29 @@ export const adminRouter = router({
       return await createTeam(ctx.prisma, data);
     }
   }),
-  adminDeleteTeam: adminProcedure
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.team.delete({ where: { id: input.id } });
-    }),
-  adminDeleteTeams: adminProcedure
-    .input(z.object({ ids: z.array(z.number()) }))
-    .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.team.deleteMany({ where: { id: { in: input.ids } } });
-    }),
+  adminDeleteTeam: contestProcedure('manage', z.object({ id: z.number() }), (prisma, input) =>
+    teamContests(prisma, [input.id])
+  ).mutation(async ({ ctx, input }) => {
+    return await ctx.prisma.team.delete({ where: { id: input.id } });
+  }),
+  adminDeleteTeams: contestProcedure(
+    'manage',
+    z.object({ ids: z.array(z.number()) }),
+    (prisma, input) => teamContests(prisma, input.ids)
+  ).mutation(async ({ ctx, input }) => {
+    return await ctx.prisma.team.deleteMany({ where: { id: { in: input.ids } } });
+  }),
 
   // Languages
-  adminGetLanguages: adminProcedure.query(async ({ ctx }) => {
+  adminGetLanguages: rootProcedure.query(async ({ ctx }) => {
     return await ctx.prisma.language.findMany({ orderBy: { id: 'asc' } });
   }),
-  adminGetLanguage: adminProcedure
+  adminGetLanguage: rootProcedure
     .input(z.object({ id: z.number() }))
     .query(async ({ ctx, input }) => {
       return await ctx.prisma.language.findUnique({ where: { id: input.id } });
     }),
-  adminUpsertLanguage: adminProcedure
+  adminUpsertLanguage: rootProcedure
     .input(upsertLanguageSchema)
     .mutation(async ({ ctx, input }) => {
       const { id, ...data } = input;
@@ -242,23 +260,23 @@ export const adminRouter = router({
         return await ctx.prisma.language.create({ data });
       }
     }),
-  adminDeleteLanguage: adminProcedure
+  adminDeleteLanguage: rootProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.prisma.language.delete({ where: { id: input.id } });
     }),
-  adminDeleteLanguages: adminProcedure
+  adminDeleteLanguages: rootProcedure
     .input(z.object({ ids: z.array(z.number()) }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.prisma.language.deleteMany({ where: { id: { in: input.ids } } });
     }),
 
   // Problems
-  adminGetProblems: adminProcedure
+  adminGetProblems: managedListProcedure
     .input(listProblemsSchema.optional())
     .query(async ({ ctx, input }) => {
       const problems = await ctx.prisma.problem.findMany({
-        where: input?.contestId ? { contestId: input.contestId } : {},
+        where: { contestId: input?.contestId, contest: ctx.managedContests },
         orderBy: { id: 'asc' },
         include: { contest: true },
       });
@@ -270,78 +288,85 @@ export const adminRouter = router({
         problemStatement: p.problemStatement,
       }));
     }),
-  adminGetProblem: adminProcedure
-    .input(z.object({ id: z.number() }))
-    .query(async ({ ctx, input }) => {
-      const problem = await ctx.prisma.problem.findUnique({
-        where: { id: input.id },
-        include: { contest: true, acceptedLanguages: true },
-      });
-      if (!problem) throw new Error('Problem not found');
-      return {
-        ...problem,
-        checkerConfig: problem.checkerConfig as any,
-        aggregatorConfig: problem.aggregatorConfig as any,
-        contestName: problem.contest.name,
-      };
-    }),
-  adminUpdateProblemLanguages: adminProcedure
-    .input(z.object({ problemId: z.number(), languageIds: z.array(z.number()) }))
-    .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.problem.update({
-        where: { id: input.problemId },
-        data: {
-          acceptedLanguages: {
-            set: input.languageIds.map((id) => ({ id })),
-          },
+  adminGetProblem: contestProcedure(
+    'viewManagement',
+    z.object({ id: z.number() }),
+    (prisma, input) => problemContests(prisma, [input.id])
+  ).query(async ({ ctx, input }) => {
+    const problem = await ctx.prisma.problem.findUnique({
+      where: { id: input.id },
+      include: { contest: true, acceptedLanguages: true },
+    });
+    if (!problem) throw new Error('Problem not found');
+    return {
+      ...problem,
+      checkerConfig: problem.checkerConfig as any,
+      aggregatorConfig: problem.aggregatorConfig as any,
+      contestName: problem.contest.name,
+    };
+  }),
+  adminUpdateProblemLanguages: contestProcedure(
+    'manage',
+    z.object({ problemId: z.number(), languageIds: z.array(z.number()) }),
+    (prisma, input) => problemContests(prisma, [input.problemId])
+  ).mutation(async ({ ctx, input }) => {
+    return await ctx.prisma.problem.update({
+      where: { id: input.problemId },
+      data: {
+        acceptedLanguages: {
+          set: input.languageIds.map((id) => ({ id })),
         },
-      });
-    }),
-  adminUpsertProblem: adminProcedure
-    .input(upsertProblemSchema.extend({ languageIds: z.array(z.number()).optional() }))
-    .mutation(async ({ ctx, input }) => {
-      const { id, languageIds, ...data } = input;
-      const problem = id
-        ? await ctx.prisma.problem.update({
-            where: { id },
-            data: {
-              ...data,
-              acceptedLanguages: languageIds
-                ? { set: languageIds.map((id) => ({ id })) }
-                : undefined,
-            },
-          })
-        : await ctx.prisma.problem.create({
-            data: {
-              ...data,
-              acceptedLanguages: languageIds
-                ? { connect: languageIds.map((id) => ({ id })) }
-                : undefined,
-            },
-          });
-      return problem;
-    }),
-  adminDeleteProblem: adminProcedure
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      return await deleteProblem(ctx.prisma, input.id);
-    }),
-  adminDeleteProblems: adminProcedure
-    .input(z.object({ ids: z.array(z.number()) }))
-    .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.problem.deleteMany({ where: { id: { in: input.ids } } });
-    }),
+      },
+    });
+  }),
+  adminUpsertProblem: contestProcedure(
+    'manage',
+    upsertProblemSchema.extend({ languageIds: z.array(z.number()).optional() }),
+    async (prisma, input) => [
+      ...(input.id ? await problemContests(prisma, [input.id]) : []),
+      input.contestId,
+    ]
+  ).mutation(async ({ ctx, input }) => {
+    const { id, languageIds, ...data } = input;
+    const problem = id
+      ? await ctx.prisma.problem.update({
+          where: { id },
+          data: {
+            ...data,
+            acceptedLanguages: languageIds ? { set: languageIds.map((id) => ({ id })) } : undefined,
+          },
+        })
+      : await ctx.prisma.problem.create({
+          data: {
+            ...data,
+            acceptedLanguages: languageIds
+              ? { connect: languageIds.map((id) => ({ id })) }
+              : undefined,
+          },
+        });
+    return problem;
+  }),
+  adminDeleteProblem: contestProcedure('manage', z.object({ id: z.number() }), (prisma, input) =>
+    problemContests(prisma, [input.id])
+  ).mutation(async ({ ctx, input }) => {
+    return await deleteProblem(ctx.prisma, input.id);
+  }),
+  adminDeleteProblems: contestProcedure(
+    'manage',
+    z.object({ ids: z.array(z.number()) }),
+    (prisma, input) => problemContests(prisma, input.ids)
+  ).mutation(async ({ ctx, input }) => {
+    return await ctx.prisma.problem.deleteMany({ where: { id: { in: input.ids } } });
+  }),
 
   // TestCases
-  adminGetTestCases: adminProcedure
+  adminGetTestCases: managedListProcedure
     .input(z.object({ problemId: z.number().optional() }))
     .query(async ({ ctx, input }) => {
-      let testCases;
-      if (input.problemId) {
-        testCases = await findTestCasesByProblemId(ctx.prisma, input.problemId);
-      } else {
-        testCases = await ctx.prisma.testCase.findMany({ orderBy: { id: 'asc' } });
-      }
+      const testCases = await ctx.prisma.testCase.findMany({
+        where: { problemId: input.problemId, problem: { contest: ctx.managedContests } },
+        orderBy: { id: 'asc' },
+      });
 
       return testCases.map((tc) => ({
         ...tc,
@@ -349,37 +374,43 @@ export const adminRouter = router({
         output: tc.output ? Buffer.from(tc.output).toString('utf8') : '',
       }));
     }),
-  adminGetTestCase: adminProcedure
-    .input(z.object({ id: z.number() }))
-    .query(async ({ ctx, input }) => {
-      const { findTestCaseById } = await import('@esolang-battle/db');
-      const testCase = await findTestCaseById(ctx.prisma, input.id);
-      if (!testCase) throw new Error('TestCase not found');
-      return {
-        ...testCase,
-        input: testCase.input ? Buffer.from(testCase.input).toString('utf8') : '',
-        output: testCase.output ? Buffer.from(testCase.output).toString('utf8') : '',
-      };
-    }),
-  adminUpsertTestCase: adminProcedure
-    .input(upsertTestCaseSchema)
-    .mutation(async ({ ctx, input }) => {
-      return await upsertTestCase(ctx.prisma, input);
-    }),
-  adminDeleteTestCase: adminProcedure
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      return await deleteTestCase(ctx.prisma, input.id);
-    }),
-  adminDeleteTestCases: adminProcedure
-    .input(z.object({ ids: z.array(z.number()) }))
-    .mutation(async ({ ctx, input }) => {
-      return await ctx.prisma.testCase.deleteMany({ where: { id: { in: input.ids } } });
-    }),
+  adminGetTestCase: contestProcedure(
+    'viewManagement',
+    z.object({ id: z.number() }),
+    (prisma, input) => testCaseContests(prisma, [input.id])
+  ).query(async ({ ctx, input }) => {
+    const { findTestCaseById } = await import('@esolang-battle/db');
+    const testCase = await findTestCaseById(ctx.prisma, input.id);
+    if (!testCase) throw new Error('TestCase not found');
+    return {
+      ...testCase,
+      input: testCase.input ? Buffer.from(testCase.input).toString('utf8') : '',
+      output: testCase.output ? Buffer.from(testCase.output).toString('utf8') : '',
+    };
+  }),
+  adminUpsertTestCase: contestProcedure('manage', upsertTestCaseSchema, async (prisma, input) => [
+    ...(input.id ? await testCaseContests(prisma, [input.id]) : []),
+    ...(await problemContests(prisma, [input.problemId])),
+  ]).mutation(async ({ ctx, input }) => {
+    return await upsertTestCase(ctx.prisma, input);
+  }),
+  adminDeleteTestCase: contestProcedure('manage', z.object({ id: z.number() }), (prisma, input) =>
+    testCaseContests(prisma, [input.id])
+  ).mutation(async ({ ctx, input }) => {
+    return await deleteTestCase(ctx.prisma, input.id);
+  }),
+  adminDeleteTestCases: contestProcedure(
+    'manage',
+    z.object({ ids: z.array(z.number()) }),
+    (prisma, input) => testCaseContests(prisma, input.ids)
+  ).mutation(async ({ ctx, input }) => {
+    return await ctx.prisma.testCase.deleteMany({ where: { id: { in: input.ids } } });
+  }),
 
   // Board
-  adminGetBoards: adminProcedure.query(async ({ ctx }) => {
+  adminGetBoards: managedListProcedure.query(async ({ ctx }) => {
     const boards = await ctx.prisma.board.findMany({
+      where: { contest: ctx.managedContests },
       orderBy: { id: 'asc' },
       include: { contest: true },
     });
@@ -388,37 +419,39 @@ export const adminRouter = router({
       contestName: b.contest.name,
     }));
   }),
-  adminGetBoardByContestId: adminProcedure
-    .input(z.object({ contestId: z.number() }))
-    .query(async ({ ctx, input }) => {
-      const board = await ctx.prisma.board.findUnique({
-        where: { contestId: input.contestId },
-        include: { contest: true },
-      });
-      if (!board) return null;
-      return {
-        ...board,
-        config: board.config as unknown as BoardConfig,
-        state: board.state as unknown as BoardState,
-        contestName: board.contest.name,
-      };
-    }),
-  adminGetBoard: adminProcedure
-    .input(z.object({ id: z.number() }))
-    .query(async ({ ctx, input }) => {
-      const board = await ctx.prisma.board.findUnique({
-        where: { id: input.id },
-        include: { contest: true },
-      });
-      if (!board) throw new Error('Board not found');
-      return {
-        ...board,
-        config: board.config as unknown as BoardConfig,
-        state: board.state as unknown as BoardState,
-        contestName: board.contest.name,
-      };
-    }),
-  adminUpsertBoard: adminProcedure
+  adminGetBoardByContestId: contestProcedure(
+    'viewManagement',
+    z.object({ contestId: z.number() }),
+    (_prisma, input) => [input.contestId]
+  ).query(async ({ ctx, input }) => {
+    const board = await ctx.prisma.board.findUnique({
+      where: { contestId: input.contestId },
+      include: { contest: true },
+    });
+    if (!board) return null;
+    return {
+      ...board,
+      config: board.config as unknown as BoardConfig,
+      state: board.state as unknown as BoardState,
+      contestName: board.contest.name,
+    };
+  }),
+  adminGetBoard: contestProcedure('viewManagement', z.object({ id: z.number() }), (prisma, input) =>
+    boardContests(prisma, [input.id])
+  ).query(async ({ ctx, input }) => {
+    const board = await ctx.prisma.board.findUnique({
+      where: { id: input.id },
+      include: { contest: true },
+    });
+    if (!board) throw new Error('Board not found');
+    return {
+      ...board,
+      config: board.config as unknown as BoardConfig,
+      state: board.state as unknown as BoardState,
+      contestName: board.contest.name,
+    };
+  }),
+  adminUpsertBoard: rootProcedure
     .input(
       z.object({
         id: z.number().nullable(),
@@ -459,16 +492,19 @@ export const adminRouter = router({
         });
       }
     }),
-  adminRecalculateBoard: adminProcedure
-    .input(z.object({ boardId: z.number() }))
-    .mutation(async ({ ctx, input }) => {
-      const { recalculateBoardAction } = await import('../function/board');
-      return await recalculateBoardAction(ctx.prisma, input.boardId);
-    }),
+  adminRecalculateBoard: contestProcedure(
+    'manage',
+    z.object({ boardId: z.number() }),
+    (prisma, input) => boardContests(prisma, [input.boardId])
+  ).mutation(async ({ ctx, input }) => {
+    const { recalculateBoardAction } = await import('../function/board');
+    return await recalculateBoardAction(ctx.prisma, input.boardId);
+  }),
 
   // Submissions
-  adminGetSubmissions: adminProcedure.query(async ({ ctx }) => {
+  adminGetSubmissions: managedListProcedure.query(async ({ ctx }) => {
     const subs = await ctx.prisma.submission.findMany({
+      where: { problem: { contest: ctx.managedContests } },
       orderBy: { id: 'desc' },
       include: {
         problem: { include: { contest: true } },
@@ -485,25 +521,27 @@ export const adminRouter = router({
       userName: s.user.name,
     }));
   }),
-  adminGetSubmission: adminProcedure
-    .input(z.object({ id: z.number() }))
-    .query(async ({ ctx, input }) => {
-      const sub = await ctx.prisma.submission.findUnique({
-        where: { id: input.id },
-        include: {
-          problem: { include: { contest: true } },
-          language: true,
-          user: { select: { id: true, name: true } },
-        },
-      });
-      if (!sub) throw new Error('Submission not found');
-      return {
-        ...sub,
-        code: sub.code ? Buffer.from(sub.code).toString('utf8') : '',
-        contestName: sub.problem.contest.name,
-      };
-    }),
-  adminDeleteSubmission: adminProcedure
+  adminGetSubmission: contestProcedure(
+    'viewManagement',
+    z.object({ id: z.number() }),
+    (prisma, input) => submissionContests(prisma, [input.id])
+  ).query(async ({ ctx, input }) => {
+    const sub = await ctx.prisma.submission.findUnique({
+      where: { id: input.id },
+      include: {
+        problem: { include: { contest: true } },
+        language: true,
+        user: { select: { id: true, name: true } },
+      },
+    });
+    if (!sub) throw new Error('Submission not found');
+    return {
+      ...sub,
+      code: sub.code ? Buffer.from(sub.code).toString('utf8') : '',
+      contestName: sub.problem.contest.name,
+    };
+  }),
+  adminDeleteSubmission: rootProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
       // executions を先に削除
@@ -512,7 +550,7 @@ export const adminRouter = router({
         where: { id: input.id },
       });
     }),
-  adminDeleteSubmissions: adminProcedure
+  adminDeleteSubmissions: rootProcedure
     .input(z.object({ ids: z.array(z.number()) }))
     .mutation(async ({ ctx, input }) => {
       await ctx.prisma.execution.deleteMany({ where: { submissionId: { in: input.ids } } });
@@ -520,7 +558,7 @@ export const adminRouter = router({
         where: { id: { in: input.ids } },
       });
     }),
-  adminUpdateSubmission: adminProcedure
+  adminUpdateSubmission: rootProcedure
     .input(
       z.object({
         id: z.number(),
@@ -551,25 +589,27 @@ export const adminRouter = router({
         },
       });
     }),
-  adminRejudgeSubmissions: adminProcedure
-    .input(z.object({ ids: z.array(z.number()) }))
-    .mutation(async ({ ctx, input }) => {
-      const submissions = await ctx.prisma.submission.findMany({
-        where: { id: { in: input.ids } },
-      });
+  adminRejudgeSubmissions: contestProcedure(
+    'manage',
+    z.object({ ids: z.array(z.number()) }),
+    (prisma, input) => submissionContests(prisma, input.ids)
+  ).mutation(async ({ ctx, input }) => {
+    const submissions = await ctx.prisma.submission.findMany({
+      where: { id: { in: input.ids } },
+    });
 
-      for (const sub of submissions) {
-        await ctx.prisma.submission.update({
-          where: { id: sub.id },
-          data: { status: 'WJ', score: null },
-        });
-        await submissionQueue.add('evaluate', { submissionId: sub.id });
-      }
-      return { success: true, count: submissions.length };
-    }),
+    for (const sub of submissions) {
+      await ctx.prisma.submission.update({
+        where: { id: sub.id },
+        data: { status: 'WJ', score: null },
+      });
+      await submissionQueue.add('evaluate', { submissionId: sub.id });
+    }
+    return { success: true, count: submissions.length };
+  }),
 
   // API Tokens
-  adminGetApiTokens: adminProcedure.query(async ({ ctx }) => {
+  adminGetApiTokens: rootProcedure.query(async ({ ctx }) => {
     const tokens = await ctx.prisma.apiToken.findMany({
       orderBy: { createdAt: 'desc' },
       include: { user: { select: { id: true, name: true } } },
@@ -581,7 +621,7 @@ export const adminRouter = router({
       userName: rest.user.name,
     }));
   }),
-  adminCreateApiToken: adminProcedure
+  adminCreateApiToken: rootProcedure
     .input(
       z.object({
         userId: z.string(),
@@ -601,12 +641,12 @@ export const adminRouter = router({
         },
       });
     }),
-  adminDeleteApiToken: adminProcedure
+  adminDeleteApiToken: rootProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.prisma.apiToken.delete({ where: { id: input.id }, select: { id: true } });
     }),
-  adminDeleteApiTokens: adminProcedure
+  adminDeleteApiTokens: rootProcedure
     .input(z.object({ ids: z.array(z.string()) }))
     .mutation(async ({ ctx, input }) => {
       return await ctx.prisma.apiToken.deleteMany({ where: { id: { in: input.ids } } });
