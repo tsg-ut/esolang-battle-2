@@ -130,7 +130,12 @@ export const rootProcedure = protectedProcedure
 export function contestProcedure<Schema extends z.ZodType>(
   ability: 'viewManagement' | 'manage' | 'administer',
   schema: Schema,
-  contestIdsOf: (prisma: Context['prisma'], input: z.output<Schema>) => Promise<number[]> | number[]
+  contestIdsOf: (
+    prisma: Context['prisma'],
+    input: z.output<Schema>
+  ) => Promise<number[]> | number[],
+  /** 複数のコンテストにまたがる操作を許すときに、記録を残すコンテストを返す */
+  loggedContestIdOf?: (input: z.output<Schema>) => number
 ) {
   return protectedProcedure
     .input(schema)
@@ -146,16 +151,16 @@ export function contestProcedure<Schema extends z.ZodType>(
           });
         }
         // 操作の記録をコンテストごとに見せるため、1 回の操作は 1 つのコンテストに限る
-        if (contestIds.length > 1) {
+        if (contestIds.length > 1 && !loggedContestIdOf) {
           throw new TRPCError({
             code: 'BAD_REQUEST',
             message: '複数のコンテストのものを、まとめて操作できません',
           });
         }
       }
-      return next({
-        ctx: { contestIds, loggedContestId: contestIds.length === 1 ? contestIds[0] : undefined },
-      });
+      const onlyContestId = contestIds.length === 1 ? contestIds[0] : undefined;
+      const loggedContestId = loggedContestIdOf?.(input as z.output<Schema>) ?? onlyContestId;
+      return next({ ctx: { contestIds, loggedContestId } });
     })
     .use(logMutation);
 }

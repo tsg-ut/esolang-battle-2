@@ -7,6 +7,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { BulkDeleteButton } from '@/components/admin/BulkDeleteButton';
 import { ContestStaffTab } from '@/components/admin/ContestStaffTab';
 import { ContestVisibilitySelect } from '@/components/admin/ContestVisibilitySelect';
+import { CopyToContestButton } from '@/components/admin/CopyToContestButton';
 import { useConfirmExposure } from '@/components/admin/useConfirmExposure';
 import { trpc } from '@/utils/trpc';
 import { DeleteOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons';
@@ -602,6 +603,11 @@ function ProblemSubList({ contestId, canManage }: { contestId: number; canManage
         >
           Add Problem
         </Button>
+        <CopyToContestButton
+          resource="problems"
+          selectedKeys={selectedRowKeys}
+          onSuccess={() => setSelectedRowKeys([])}
+        />
         <BulkDeleteButton
           resource="problems"
           selectedKeys={selectedRowKeys}
@@ -660,6 +666,11 @@ function TeamSubList({ contestId, canManage }: { contestId: number; canManage: b
         >
           Add Team
         </Button>
+        <CopyToContestButton
+          resource="teams"
+          selectedKeys={selectedRowKeys}
+          onSuccess={() => setSelectedRowKeys([])}
+        />
         <BulkDeleteButton
           resource="teams"
           selectedKeys={selectedRowKeys}
