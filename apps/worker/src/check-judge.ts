@@ -3,13 +3,15 @@ import { parseArgs } from 'node:util';
 import { prisma } from '@esolang-battle/db';
 
 import { findSubmissionToJudge, judge } from './jobs/submission';
-import { executionBackend } from './lib/runner';
+import { executionBackend } from './lib/execution/runner';
+import { findLanguages } from './lib/images/languages';
 
 // scripts/check-judge.sh が worker のコンテナの中で実行する。
 // 判定済みの提出をもう一度実行し、記録されている結果と同じになるかを調べる。DB は変更しない
 const PARALLEL = 4;
 
-const { values: options } = parseArgs({
+const { values: options, positionals } = parseArgs({
+  allowPositionals: true,
   options: { contest: { type: 'string' }, limit: { type: 'string', default: '200' } },
 });
 const contestId = options.contest === undefined ? undefined : Number(options.contest);
@@ -58,10 +60,15 @@ async function check(id: number): Promise<Verdict> {
   return timing ? 'timing' : 'different';
 }
 
-// 言語と結果の組み合わせごとに、最も新しい提出を 1 件ずつ選ぶ
+const languages = await findLanguages(positionals);
+// 言語と結果の組み合わせごとに、最も新しい提出を 1 件ずつ選ぶ。言語を指定したときは、問題ごとにも選ぶ
 const submissions = await prisma.submission.findMany({
-  where: { status: { notIn: ['WJ', 'IE'] }, problem: { contestId } },
-  distinct: ['languageId', 'status'],
+  where: {
+    status: { notIn: ['WJ', 'IE'] },
+    problem: { contestId },
+    languageId: { in: languages.map(({ id }) => id) },
+  },
+  distinct: ['languageId', 'status', ...(positionals.length > 0 ? (['problemId'] as const) : [])],
   orderBy: { id: 'desc' },
   take: limit,
   select: { id: true },

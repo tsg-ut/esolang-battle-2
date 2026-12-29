@@ -13,25 +13,25 @@
   "dependencies": {
     "@esolang-battle/common": "workspace:*",
     "@esolang-battle/db": "workspace:*",
-    "@prisma/adapter-pg": "^7.8.0",
-    "@prisma/client-runtime-utils": "^7.8.0",
+    "@prisma/adapter-pg": "~7.9.1",
+    "@prisma/client-runtime-utils": "~7.9.1",
     "bcryptjs": "^3.0.3",
-    "bullmq": "^5.74.1",
-    "dockerode": "^5.0.0",
+    "bullmq": "^5.81.6",
+    "dockerode": "^5.0.1",
     "dotenv": "^17.4.2",
-    "ioredis": "^5.10.1",
+    "ioredis": "^5.11.1",
     "modal": "0.12.1",
-    "pg": "^8.20.0",
-    "tar-stream": "^3.1.8",
+    "pg": "^8.23.1",
+    "tar-stream": "^3.3.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/dockerode": "^4.0.1",
-    "@types/node": "^25.6.0",
-    "@types/tar-stream": "^3.1.4",
+    "@types/dockerode": "^4.0.2",
+    "@types/node": "^25.9.13",
+    "@types/tar-stream": "^3.1.5",
     "esbuild": "^0.28.2",
-    "prisma": "^7.7.0",
-    "tsx": "^4.21.0",
+    "prisma": "~7.9.1",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3"
   }
 }

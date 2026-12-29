@@ -16,6 +16,14 @@ updates:
       # メジャー更新は変更が大きいため、必要になったときに手で行う
       - dependency-name: '*'
         update-types: [version-update:semver-major]
+      # 同じ版に揃える。prisma の 7.10 は、公開元の証明がないため pnpm が拒否する
+      - dependency-name: prisma
+        update-types: [version-update:semver-minor]
+      - dependency-name: '@prisma/*'
+        update-types: [version-update:semver-minor]
+      # rehype-katex が使う版と、CSS の版を揃える
+      - dependency-name: katex
+        update-types: [version-update:semver-minor]
   - package-ecosystem: github-actions
     directory: /
     target-branch: reliability

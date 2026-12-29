@@ -9,11 +9,11 @@ import { requeueMissingSubmissions } from './jobs/requeue';
 import { markSubmissionAsInternalError, processSubmission } from './jobs/submission';
 import { TestJobData, processTest } from './jobs/test';
 import { flushBackground, runInBackground } from './lib/background';
-import { cleanupOldContainers } from './lib/docker';
-import { BackendUnavailableError } from './lib/execution';
-import { startHeartbeat } from './lib/heartbeat';
-import { withMetric } from './lib/metrics';
-import { executionBackend } from './lib/runner';
+import { cleanupOldContainers } from './lib/execution/docker';
+import { executionBackend } from './lib/execution/runner';
+import { BackendUnavailableError } from './lib/execution/types';
+import { startHeartbeat } from './lib/monitoring/heartbeat';
+import { withMetric } from './lib/monitoring/metrics';
 import { connection } from './queue';
 
 // --- Types ---
