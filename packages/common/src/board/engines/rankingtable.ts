@@ -21,14 +21,14 @@ import { BaseBoardEngine } from './base';
  */
 export class RankingTableBoardEngine extends BaseBoardEngine<RankingTableBoardConfig> {
   getTargetCellId(config: RankingTableBoardConfig, submission: BoardSubmission): string | null {
-    const team = submission.user.teams[0];
-    if (!team) return null;
+    const { teamId } = submission;
+    if (teamId === null) return null;
     const target = {
-      teamId: team.id,
+      teamId,
       languageId: submission.languageId,
       problemId: submission.problemId,
     };
-    return matchesRankingTable(config, target) ? getRankingTableCellId(team.id) : null;
+    return matchesRankingTable(config, target) ? getRankingTableCellId(teamId) : null;
   }
 
   getAdjacentCellIds(): string[] {
@@ -43,13 +43,13 @@ export class RankingTableBoardEngine extends BaseBoardEngine<RankingTableBoardCo
   ): BoardState {
     // score > 0 を AC とみなす (ワーカー側でも同条件で絞り込み済み)
     if (submission.score === null || submission.score <= 0) return state;
+    const { teamId } = submission;
     const cellId = this.getTargetCellId(config, submission);
-    if (!cellId) return state;
+    if (!cellId || teamId === null) return state;
 
     const score = getRankingTableScore(config, submission);
     if (score === null) return state;
 
-    const teamId = submission.user.teams[0].id;
     const cell = state[cellId] ?? { ownerTeamIds: [], submissionIds: [], score: null };
     const isBetter =
       cell.score === null || (scoreOrder === 'ASC' ? score < cell.score : score > cell.score);

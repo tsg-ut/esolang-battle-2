@@ -1,20 +1,31 @@
 'use client';
 
+import { ContestVisibilityRadio } from '@/components/admin/ContestVisibilityRadio';
+import { useConfirmExposure } from '@/components/admin/useConfirmExposure';
 import { Create, useForm } from '@refinedev/antd';
-import { Checkbox, DatePicker, Form, Input, Select } from 'antd';
+import { DatePicker, Form, Input, Select } from 'antd';
 import dayjs from 'dayjs';
 
 export default function ContestCreate() {
   const { formProps, saveButtonProps } = useForm({
     defaultFormValues: {
-      isPublic: true,
+      isPublic: false,
       scoreOrder: 'DESC',
     },
   });
 
+  const confirmExposure = useConfirmExposure();
+
   return (
     <Create saveButtonProps={saveButtonProps}>
-      <Form {...formProps} layout="vertical">
+      <Form
+        {...formProps}
+        layout="vertical"
+        onFinish={async (values) => {
+          const contest = values as Parameters<typeof confirmExposure>[1];
+          if (await confirmExposure(null, contest)) await formProps.onFinish?.(values);
+        }}
+      >
         <Form.Item label="Name" name="name" rules={[{ required: true }]}>
           <Input />
         </Form.Item>
@@ -46,8 +57,8 @@ export default function ContestCreate() {
               ]}
             />
           </Form.Item>
-          <Form.Item name="isPublic" valuePropName="checked" style={{ marginTop: '32px' }}>
-            <Checkbox>Public Visibility (visible on home page)</Checkbox>
+          <Form.Item label="Visibility" name="isPublic">
+            <ContestVisibilityRadio />
           </Form.Item>
         </div>
       </Form>

@@ -54,6 +54,7 @@ export default function ProblemDetailPage() {
     error,
   } = trpc.getProblem.useQuery({ problemId }, { enabled: !!problemId });
 
+  const { data: contest } = trpc.getContest.useQuery({ contestId });
   const submitMutation = trpc.submitCode.useMutation();
 
   const [selectedLanguageId, setSelectedLanguageId] = useState<string>('');
@@ -99,7 +100,7 @@ export default function ProblemDetailPage() {
           <span className="ml-2 text-xl font-normal text-gray-400"># {problem.id}</span>
         </h2>
         <div className="flex space-x-3">
-          {me?.isAdmin && (
+          {contest?.abilities.viewManagement && (
             <Link
               href={`/admin/problems/edit/${problem.id}`}
               className="rounded-md bg-gray-100 px-4 py-2 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-200"

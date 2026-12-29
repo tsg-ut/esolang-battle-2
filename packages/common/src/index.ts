@@ -104,6 +104,7 @@ export const contestSummarySchema = z.object({
   name: z.string(),
   startAt: z.string(),
   endAt: z.string(),
+  /** false は限定公開 (スタッフとチームのメンバーだけが見られる) */
   isPublic: z.boolean(),
 });
 
@@ -117,6 +118,7 @@ export const submissionSummarySchema = z.object({
   languageId: z.number(),
   userId: z.string(),
   problemId: z.number(),
+  teamId: z.number().nullable(), // 提出したときのチーム
   user: z.object({
     id: z.string(),
     name: z.string().nullable(),
@@ -194,13 +196,12 @@ export const upsertProblemSchema = z.object({
   aggregatorLanguageId: z.number().nullable().optional(),
 });
 
-export const upsertContestSchema = z.object({
-  id: z.number().nullable(),
-  name: z.string(),
+export const contestSettingsSchema = z.object({
+  name: z.string().min(1),
   startAt: z.coerce.date(),
   endAt: z.coerce.date(),
-  isPublic: z.boolean().optional(),
-  scoreOrder: z.enum(['ASC', 'DESC']).optional(),
+  isPublic: z.boolean(),
+  scoreOrder: z.enum(['ASC', 'DESC']),
 });
 
 export const upsertTeamSchema = z.object({

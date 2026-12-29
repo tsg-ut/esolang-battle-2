@@ -21,7 +21,7 @@ export default function ContestsPage() {
     if (!isPublic) {
       tags.push(
         <Tag key="private" color="volcano" icon={<LockOutlined />}>
-          非公開
+          限定公開
         </Tag>
       );
     }

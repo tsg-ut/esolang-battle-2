@@ -5,7 +5,7 @@ import { TRPCError } from '@trpc/server';
 
 import { prisma } from '@esolang-battle/db';
 
-import { ensureContestAccess } from './contest';
+import { requireContest } from '../authorization/contest';
 
 /**
  * サーバーコンポーネントのページ用のアクセスチェック。
@@ -16,7 +16,7 @@ export async function checkContestPageAccess(
 ): Promise<{ ok: true } | { ok: false; message: string }> {
   const session = await getServerSession(authOptions);
   try {
-    await ensureContestAccess(prisma, contestId, session?.user);
+    await requireContest(prisma, session?.user, contestId, 'viewContent');
     return { ok: true };
   } catch (e) {
     if (e instanceof TRPCError && e.code === 'NOT_FOUND') {

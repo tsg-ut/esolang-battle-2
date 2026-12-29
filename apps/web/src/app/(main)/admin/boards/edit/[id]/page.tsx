@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 
+import { useManagementRole } from '@/components/admin/useManagementRole';
 import { trpc } from '@/utils/trpc';
 import { EyeOutlined } from '@ant-design/icons';
 import { Edit, useForm } from '@refinedev/antd';
@@ -15,6 +16,7 @@ export default function BoardEdit() {
   });
   const { id } = useParsed();
   const boardId = id ? Number(id) : undefined;
+  const { role } = useManagementRole();
 
   // フォームの変更監視
   const currentValues = Form.useWatch([], form) as any;
@@ -72,7 +74,7 @@ export default function BoardEdit() {
     <Edit
       saveButtonProps={{
         ...saveButtonProps,
-        disabled: saveButtonProps.disabled || !isChanged,
+        disabled: saveButtonProps.disabled || role === 'TESTER' || !isChanged,
         onClick: () => {
           form.submit();
         },
@@ -88,7 +90,11 @@ export default function BoardEdit() {
               View Public Board
             </Button>
           )}
-          <Button onClick={handleRecalculate} loading={recalculateMutation.isPending}>
+          <Button
+            onClick={handleRecalculate}
+            loading={recalculateMutation.isPending}
+            disabled={role === 'TESTER'}
+          >
             Recalculate from Submissions
           </Button>
         </Space>
@@ -99,13 +105,18 @@ export default function BoardEdit() {
         form={form}
         layout="vertical"
         onFinish={(values: any) => {
-          console.log('BoardEdit onFinish called with:', values);
           try {
             const config =
               typeof values.config === 'string' ? JSON.parse(values.config) : values.config;
             const state =
               typeof values.state === 'string' ? JSON.parse(values.state) : values.state;
-            formProps.onFinish?.({ ...values, config, state });
+            // 変えていなければ送らない。開いている間に更新された盤面を、古い内容に戻さないため
+            const isStateChanged = normalizeJson(state) !== normalizeJson(board?.state);
+            formProps.onFinish?.({
+              ...values,
+              config,
+              state: isStateChanged ? state : undefined,
+            });
           } catch (e: any) {
             console.error('JSON Parse Error:', e);
             message.error('Invalid JSON format: ' + e.message);
@@ -143,7 +154,11 @@ export default function BoardEdit() {
             value: typeof value === 'string' ? value : JSON.stringify(value, null, 2),
           })}
         >
-          <Input.TextArea rows={15} style={{ fontFamily: 'monospace' }} />
+          <Input.TextArea
+            rows={15}
+            style={{ fontFamily: 'monospace' }}
+            readOnly={role !== 'ROOT'}
+          />
         </Form.Item>
       </Form>
     </Edit>

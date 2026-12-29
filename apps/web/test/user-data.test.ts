@@ -98,10 +98,11 @@ test('登録したパスワードでログインできる', async () => {
   expect(await verifyUserLogin(prisma, 'a@example.com', 'wrong-password')).toBeNull();
 });
 
-test('プロフィールに、非公開のコンテストを出さない', async () => {
+test('プロフィールの限定公開のコンテストは、メンバーとスタッフにだけ出す', async () => {
   const { red } = await createContestFixture({ isPublic: false });
   const admin = await createUser('admin', [], true);
   const input = { id: red.user.id };
   expect((await callerFor(null).getUserProfile(input))?.teams).toEqual([]);
+  expect((await callerFor(red.user).getUserProfile(input))?.teams).toHaveLength(1);
   expect((await callerFor(admin).getUserProfile(input))?.teams).toHaveLength(1);
 });

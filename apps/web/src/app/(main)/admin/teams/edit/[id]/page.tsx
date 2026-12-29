@@ -1,5 +1,7 @@
 'use client';
 
+import { UserSelect } from '@/components/admin/UserSelect';
+import { useManagementRole } from '@/components/admin/useManagementRole';
 import { trpc } from '@/utils/trpc';
 import { Edit, useForm, useSelect } from '@refinedev/antd';
 import { useParsed } from '@refinedev/core';
@@ -8,12 +10,19 @@ import { ColorPicker, Form, Input, Select } from 'antd';
 export default function TeamEdit() {
   const { id } = useParsed();
   const teamId = id ? Number(id) : undefined;
+  const { role } = useManagementRole();
 
   const { formProps, saveButtonProps, form } = useForm({
     redirect: false,
+    onMutationSuccess: () => {
+      refetchTeam();
+    },
   });
 
-  const { data: team } = trpc.adminGetTeam.useQuery({ id: teamId ?? 0 }, { enabled: !!teamId });
+  const { data: team, refetch: refetchTeam } = trpc.adminGetTeam.useQuery(
+    { id: teamId ?? 0 },
+    { enabled: !!teamId }
+  );
 
   const currentValues = Form.useWatch([], form) as any;
   const initialData = team;
@@ -23,7 +32,6 @@ export default function TeamEdit() {
     currentValues &&
     (currentValues.name !== initialData.name ||
       currentValues.color !== initialData.color ||
-      Number(currentValues.contestId) !== Number(initialData.contestId) ||
       JSON.stringify(currentValues.userIds) !== JSON.stringify(initialData.userIds));
 
   const { selectProps: contestSelectProps } = useSelect({
@@ -32,20 +40,18 @@ export default function TeamEdit() {
     optionValue: 'id',
   });
 
-  const { selectProps: userSelectProps } = useSelect({
-    resource: 'users',
-    optionLabel: (item) => `${(item as any).name || 'No Name'} (${(item as any).id})`,
-    optionValue: 'id',
-  });
-
   return (
     <Edit
-      saveButtonProps={{ ...saveButtonProps, disabled: saveButtonProps.disabled || !isChanged }}
+      saveButtonProps={{
+        ...saveButtonProps,
+        disabled: saveButtonProps.disabled || role === 'TESTER' || !isChanged,
+      }}
     >
       <Form {...formProps} layout="vertical">
         <Form.Item label="Contest" name="contestId" rules={[{ required: true }]}>
           <Select
             {...contestSelectProps}
+            disabled
             showSearch
             filterOption={(input, option) =>
               String(option?.label ?? '')
@@ -58,17 +64,7 @@ export default function TeamEdit() {
           <Input />
         </Form.Item>
         <Form.Item label="Members" name="userIds">
-          <Select
-            {...userSelectProps}
-            mode="multiple"
-            placeholder="Select users"
-            showSearch
-            filterOption={(input, option) =>
-              String(option?.label ?? '')
-                .toLowerCase()
-                .includes(input.toLowerCase())
-            }
-          />
+          <UserSelect mode="multiple" contestId={team?.contestId} selected={team?.users} />
         </Form.Item>
         <Form.Item
           label="Color"

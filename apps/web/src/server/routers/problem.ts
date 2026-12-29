@@ -1,7 +1,7 @@
 import { contestIdSchema, problemIdSchema } from '@esolang-battle/common';
 import { findAllProblems, findProblemById } from '@esolang-battle/db';
 
-import { ensureContestAccess } from '../function/contest';
+import { requireContest } from '../authorization/contest';
 import { publicProcedure, router } from '../trpc';
 
 export const problemRouter = router({
@@ -9,7 +9,7 @@ export const problemRouter = router({
     const problem = await findProblemById(ctx.prisma, input.problemId);
     if (!problem) return null;
 
-    await ensureContestAccess(ctx.prisma, problem.contestId, ctx.user);
+    await requireContest(ctx.prisma, ctx.user, problem.contestId, 'viewContent');
 
     let languages = problem.acceptedLanguages;
     if (languages.length === 0) {
@@ -37,9 +37,9 @@ export const problemRouter = router({
       })),
     };
   }),
-  // contestId を省略できると、非公開・開始前のコンテストの問題まで返してしまうため必須にする
+  // contestId を省略できると、見られない・開始前のコンテストの問題まで返してしまうため必須にする
   listProblems: publicProcedure.input(contestIdSchema).query(async ({ ctx, input }) => {
-    await ensureContestAccess(ctx.prisma, input.contestId, ctx.user);
+    await requireContest(ctx.prisma, ctx.user, input.contestId, 'viewContent');
     const problems = await findAllProblems(ctx.prisma, input.contestId);
     return problems.map((p) => ({
       id: p.id,

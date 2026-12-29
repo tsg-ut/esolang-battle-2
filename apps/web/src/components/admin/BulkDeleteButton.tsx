@@ -3,7 +3,7 @@
 import React from 'react';
 
 import { DeleteOutlined } from '@ant-design/icons';
-import { useDeleteMany } from '@refinedev/core';
+import { useCan, useDeleteMany } from '@refinedev/core';
 import { Button, Popconfirm } from 'antd';
 
 type BulkDeleteButtonProps = {
@@ -20,7 +20,9 @@ export const BulkDeleteButton: React.FC<BulkDeleteButtonProps> = ({
   const { mutate, mutation } = useDeleteMany();
   const isPending = (mutation as any).isPending || (mutation as any).isLoading;
 
-  if (selectedKeys.length === 0) return null;
+  const { data: access } = useCan({ resource, action: 'delete' });
+
+  if (selectedKeys.length === 0 || !access?.can) return null;
 
   return (
     <Popconfirm

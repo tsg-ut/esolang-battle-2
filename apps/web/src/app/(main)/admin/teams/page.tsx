@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 
 import { BulkDeleteButton } from '@/components/admin/BulkDeleteButton';
+import { CopyToContestButton } from '@/components/admin/CopyToContestButton';
 import { EyeOutlined } from '@ant-design/icons';
 import {
   DeleteButton,
@@ -35,6 +36,11 @@ export default function TeamList() {
       headerButtons={({ defaultButtons }) => (
         <Space>
           {defaultButtons}
+          <CopyToContestButton
+            resource="teams"
+            selectedKeys={selectedRowKeys}
+            onSuccess={() => setSelectedRowKeys([])}
+          />
           <BulkDeleteButton
             resource="teams"
             selectedKeys={selectedRowKeys}

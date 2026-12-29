@@ -1,5 +1,6 @@
 import { isUtf8 } from 'node:buffer';
 
+import type { Prisma } from '../../prisma/generated/client/index';
 import type { PrismaClient } from '../client';
 
 export type GetSubmissionsFilter = {
@@ -16,7 +17,12 @@ export type GetSubmissionsFilter = {
   offset?: number;
 };
 
-export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissionsFilter = {}) {
+/** visible は利用者が見られる提出の条件。filter で選んだ条件とは別に、必ず加える */
+export async function findSubmissions(
+  prisma: PrismaClient,
+  visible: Prisma.SubmissionWhereInput,
+  filter: GetSubmissionsFilter = {}
+) {
   const where: any = {};
   if (filter.userId) where.userId = filter.userId;
 
@@ -53,13 +59,9 @@ export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissio
     }
   }
   if (filter.contestId) where.problem = { contestId: filter.contestId };
-  if (filter.teamId) {
-    where.user = {
-      teams: {
-        some: { id: filter.teamId },
-      },
-    };
-  }
+  if (filter.teamId) where.teamId = filter.teamId;
+
+  const visibleWhere = { AND: [visible, where] };
 
   const orderBy: any = {};
   if (filter.orderBy) {
@@ -70,7 +72,7 @@ export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissio
 
   const [submissions, total] = await prisma.$transaction([
     prisma.submission.findMany({
-      where,
+      where: visibleWhere,
       orderBy,
       take: filter.limit,
       skip: filter.offset,
@@ -88,21 +90,28 @@ export async function findSubmissions(prisma: PrismaClient, filter: GetSubmissio
         language: true,
       },
     }),
-    prisma.submission.count({ where }),
+    prisma.submission.count({ where: visibleWhere }),
   ]);
 
   return {
     items: submissions.map((sub) => {
-      const { code: _, ...rest } = sub;
-      return rest;
+      const { code: _, user, ...rest } = sub;
+      // ほかのコンテストのチームは返さない。限定公開のコンテストに参加することが分かってしまうため
+      const teams = user.teams.filter((team) => team.contestId === sub.problem.contestId);
+      return { ...rest, user: { ...user, teams } };
     }),
     total,
   };
 }
 
-export async function findSubmissionDetail(prisma: PrismaClient, id: number) {
-  const submission = await prisma.submission.findUnique({
-    where: { id },
+/** 見られない提出は、存在しないときと同じ null を返す */
+export async function findSubmissionDetail(
+  prisma: PrismaClient,
+  visible: Prisma.SubmissionWhereInput,
+  id: number
+) {
+  const submission = await prisma.submission.findFirst({
+    where: { AND: [visible, { id }] },
     include: {
       language: true,
       user: {
@@ -155,15 +164,28 @@ export async function createSubmission(
     ? Buffer.from(data.code, 'base64')
     : Buffer.from(data.code, 'utf8');
 
-  return await prisma.submission.create({
-    data: {
-      code: codeBuffer,
-      codeLength: codeBuffer.length,
-      submittedAt: new Date(),
-      score: null,
-      language: { connect: { id: data.languageId } },
-      user: { connect: { id: data.userId } },
-      problem: { connect: { id: data.problemId } },
-    },
+  return await prisma.$transaction(async (tx) => {
+    // 所属の変更 (web の membership.ts) と同時に行われても、どちらかが先に終わった状態で記録する
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${data.userId} FOR SHARE`;
+    const team = await tx.team.findFirst({
+      where: {
+        users: { some: { id: data.userId } },
+        contest: { problems: { some: { id: data.problemId } } },
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    return await tx.submission.create({
+      data: {
+        code: codeBuffer,
+        codeLength: codeBuffer.length,
+        submittedAt: new Date(),
+        score: null,
+        languageId: data.languageId,
+        userId: data.userId,
+        problemId: data.problemId,
+        teamId: team?.id,
+      },
+    });
   });
 }

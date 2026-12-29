@@ -20,7 +20,8 @@ import {
   findSubmissions,
 } from '@esolang-battle/db';
 
-import { ensureContestAccess } from '../function/contest';
+import { requireContest } from '../authorization/contest';
+import { visibleSubmissions, visibleSubmissionsAcrossContests } from '../authorization/submission';
 import { acquireExecutionSlot, releaseExecutionSlot } from '../function/executionSlot';
 import { getSubmittableLanguageIdsForTeam } from '../function/getSubmittableLanguages';
 import { submissionQueue, testQueue, testQueueEvents } from '../queue';
@@ -36,41 +37,14 @@ async function listSubmissions(
   ctx: Context & { user: NonNullable<Context['user']> },
   input: z.infer<typeof submissionFilterSchema>
 ) {
-  const contestId = input?.contestId;
+  const visible = input.contestId
+    ? visibleSubmissions(
+        ctx.user,
+        await requireContest(ctx.prisma, ctx.user, input.contestId, 'viewContent')
+      )
+    : visibleSubmissionsAcrossContests(ctx.user);
 
-  // 1. アクセス制限の適用
-  if (contestId) {
-    await ensureContestAccess(ctx.prisma, contestId, ctx.user);
-  } else if (!ctx.user.isAdmin) {
-    // コンテストIDがない場合、一般ユーザーは自分の提出のみに制限
-    input = { ...input, userId: ctx.user.id };
-  }
-
-  // 2. フィルタの構築
-  const filter = { ...input };
-
-  if (contestId) {
-    const contest = await ctx.prisma.contest.findUnique({
-      where: { id: contestId },
-    });
-    const isOver = contest ? new Date() > new Date(contest.endAt) : false;
-    const isAdmin = !!ctx.user.isAdmin;
-
-    if (!isAdmin && !isOver) {
-      // コンテスト中は自チームの提出のみ表示。チームに所属していない人には自分の提出だけを見せる
-      const myTeam = ctx.user.teams.find((t: any) => t.contestId === contestId);
-
-      if (myTeam && (filter.teamId || !filter.userId)) {
-        filter.teamId = myTeam.id;
-      } else {
-        filter.teamId = undefined;
-        filter.userId = ctx.user.id;
-      }
-    }
-  }
-
-  // 3. 取得とアバター変換
-  const { items, total } = await findSubmissions(ctx.prisma, filter);
+  const { items, total } = await findSubmissions(ctx.prisma, visible, input);
   return {
     items: items.map((s) => ({
       ...s,
@@ -114,26 +88,25 @@ export const submissionRouter = router({
   getSubmissionDetail: protectedProcedure
     .input(submissionIdSchema)
     .query(async ({ ctx, input }) => {
-      const submission = (await findSubmissionDetail(ctx.prisma, input.submissionId)) as any;
+      const target = await ctx.prisma.submission.findUnique({
+        where: { id: input.submissionId },
+        select: { problem: { select: { contestId: true } } },
+      });
+      if (!target) return null;
+
+      const access = await requireContest(
+        ctx.prisma,
+        ctx.user,
+        target.problem.contestId,
+        'viewContent'
+      );
+      const submission = await findSubmissionDetail(
+        ctx.prisma,
+        visibleSubmissions(ctx.user, access),
+        input.submissionId
+      );
       if (!submission) return null;
 
-      const contestId = submission.problem?.contestId;
-      if (contestId) {
-        await ensureContestAccess(ctx.prisma, contestId, ctx.user);
-      }
-
-      const contest = submission.problem?.contest;
-      const isOver = contest ? new Date() > new Date(contest.endAt) : false;
-      const isAdmin = !!ctx.user.isAdmin;
-      const isOwner = submission.userId === ctx.user.id;
-
-      const submitterTeam = submission.user?.teams?.find((t: any) => t.contestId === contestId);
-      const myTeam = ctx.user.teams?.find((t: any) => t.contestId === contestId);
-      const isTeammate = !!(submitterTeam && myTeam && submitterTeam.id === myTeam.id);
-
-      if (!isAdmin && !isOver && !isOwner && !isTeammate) return null;
-
-      // 1. 基本情報の構築
       const result = {
         id: submission.id,
         user: {
@@ -141,15 +114,15 @@ export const submissionRouter = router({
           name: submission.user.name,
           image: getAvatarUrl(submission.user.id, !!submission.user.image),
         },
-        codeText: submission.codeText as string | null,
-        codeBase64: submission.codeBase64 as string,
-        isBinary: !!submission.isBinary,
+        codeText: submission.codeText,
+        codeBase64: submission.codeBase64,
+        isBinary: submission.isBinary,
         codeLength: submission.codeLength,
         score: submission.score,
         status: submission.status,
         message: submission.message,
         submittedAt: submission.submittedAt,
-        inTime: contest ? isInContestTime(contest, submission.submittedAt) : true,
+        inTime: isInContestTime(access.contest, submission.submittedAt),
         language: {
           id: submission.language.id,
           name: submission.language.name,
@@ -159,10 +132,10 @@ export const submissionRouter = router({
           id: submission.problem.id,
           title: submission.problem.title,
         },
-        executions: submission.executions.map((e: any) => {
+        executions: submission.executions.map((e) => {
           // サンプル以外のケースは、開催中は結果と実行時間だけを返す。出力やチェッカーの
           // メッセージからも、入力や期待する出力が分かるため含めない
-          const isHidden = !isAdmin && !isOver && !e.testcase.isSample;
+          const isHidden = !access.abilities.viewHiddenCases && !e.testcase.isSample;
           const text = (bytes: Uint8Array | null) =>
             isHidden || !bytes ? '' : Buffer.from(bytes).toString('utf8');
 
@@ -215,7 +188,7 @@ export const submissionRouter = router({
     .input(submittableLanguageSchema)
     .query(async ({ ctx, input }) => {
       // 盤面の言語構成が分かるため、開始前は管理者以外に返さない
-      await ensureContestAccess(ctx.prisma, input.contestId, ctx.user);
+      await requireContest(ctx.prisma, ctx.user, input.contestId, 'viewContent');
       return await getSubmittableLanguageIdsForTeam(ctx.prisma, input.teamId, input.contestId);
     }),
   submitCode: protectedProcedure.input(submitCodeSchema).mutation(async ({ ctx, input }) => {
@@ -229,7 +202,7 @@ export const submissionRouter = router({
     }
 
     // 2. 提出できる条件のチェック
-    // 非公開・開始前のコンテストには提出できない (管理者はテストのため許可)。終了後の提出と、
+    // 見られない・開始前のコンテストには提出できない (スタッフはテストのため許可)。終了後の提出と、
     // チームに所属していない人の提出は受け付けるが、盤面・順位表には反映されない
     const problem = await ctx.prisma.problem.findUnique({
       where: { id: input.problemId },
@@ -241,7 +214,7 @@ export const submissionRouter = router({
     if (!problem) {
       throw new TRPCError({ code: 'NOT_FOUND', message: 'Problem not found' });
     }
-    await ensureContestAccess(ctx.prisma, problem.contest.id, ctx.user);
+    await requireContest(ctx.prisma, ctx.user, problem.contest.id, 'submit');
 
     // 言語を指定していない問題では、すべての言語を使える
     const { acceptedLanguages } = problem;
