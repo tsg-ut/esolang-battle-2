@@ -105,6 +105,20 @@ test('提出の順番に盤面へ反映する', async () => {
   expect(updated.state).toMatchObject({
     '1_0': { ownerTeamIds: [blue.team.id], submissionIds: [shorter] },
   });
+
+  // 所属を変えてから計算し直しても、提出したときのチームのまま
+  await prisma.user.update({
+    where: { id: blue.user.id },
+    data: { teams: { set: [{ id: red.team.id }] } },
+  });
+  await prisma.board.update({
+    where: { id: board.id },
+    data: { state: {}, lastProcessedSubmissionId: null },
+  });
+  await submissionQueue.add('evaluate', { submissionId: shorter });
+  await waitForBoard(board.id, shorter);
+  const recalculated = await prisma.board.findUniqueOrThrow({ where: { id: board.id } });
+  expect(recalculated.state).toEqual(updated.state);
 });
 
 test('チームに所属しない提出は判定するが、盤面に反映しない', async () => {

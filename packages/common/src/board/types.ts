@@ -426,11 +426,8 @@ export type BoardSubmission = {
   problemId: number;
   score: number | null;
   codeLength: number;
-  user: {
-    name?: string | null;
-    image?: string | null;
-    teams: { id: number; color: string; contestId: number }[];
-  };
+  /** 提出したときのチーム。所属していなければ null */
+  teamId: number | null;
 };
 
 // --- Engine Interface ---

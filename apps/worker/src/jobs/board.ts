@@ -1,9 +1,4 @@
-import {
-  BoardState,
-  BoardSubmission,
-  getBoardEngine,
-  isInContestTime,
-} from '@esolang-battle/common';
+import { BoardState, getBoardEngine, isInContestTime } from '@esolang-battle/common';
 import { prisma } from '@esolang-battle/db';
 
 // 他のワーカーのロック待ちと、全提出の再計算が終わるまでの余裕を持たせる (既定は 5 秒)
@@ -66,15 +61,6 @@ export async function syncBoardWithSubmissions(
       },
       orderBy: { id: 'asc' },
       omit: { code: true },
-      include: {
-        user: {
-          include: {
-            teams: {
-              where: { contestId: board.contestId },
-            },
-          },
-        },
-      },
     });
 
     if (nextSubmissions.length === 0 && !recalculate) return;
@@ -100,7 +86,7 @@ export async function syncBoardWithSubmissions(
       // AC (またはスコアがある) の場合のみ盤面を更新。
       // 基盤側の問題で判定できなかった提出 (IE) はスコアがないため、盤面を止めずに飛ばす
       if (sub.score !== null && sub.score > 0) {
-        const targetCellId = engine.getTargetCellId(config, sub as unknown as BoardSubmission);
+        const targetCellId = engine.getTargetCellId(config, sub);
 
         // 必要に応じて初期状態で補完 (セルの初期化が必要なエンジン用)
         if (
@@ -111,12 +97,7 @@ export async function syncBoardWithSubmissions(
           currentState = { ...initialState, ...currentState };
         }
 
-        currentState = engine.calculateUpdate(
-          config,
-          currentState,
-          sub as unknown as BoardSubmission,
-          scoreOrder
-        );
+        currentState = engine.calculateUpdate(config, currentState, sub, scoreOrder);
       }
 
       lastProcessedId = sub.id;

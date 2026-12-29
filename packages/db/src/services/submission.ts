@@ -59,13 +59,7 @@ export async function findSubmissions(
     }
   }
   if (filter.contestId) where.problem = { contestId: filter.contestId };
-  if (filter.teamId) {
-    where.user = {
-      teams: {
-        some: { id: filter.teamId },
-      },
-    };
-  }
+  if (filter.teamId) where.teamId = filter.teamId;
 
   const visibleWhere = { AND: [visible, where] };
 
@@ -168,15 +162,28 @@ export async function createSubmission(
     ? Buffer.from(data.code, 'base64')
     : Buffer.from(data.code, 'utf8');
 
-  return await prisma.submission.create({
-    data: {
-      code: codeBuffer,
-      codeLength: codeBuffer.length,
-      submittedAt: new Date(),
-      score: null,
-      language: { connect: { id: data.languageId } },
-      user: { connect: { id: data.userId } },
-      problem: { connect: { id: data.problemId } },
-    },
+  return await prisma.$transaction(async (tx) => {
+    // 所属の変更 (updateMemberships) と同時に行われても、どちらかが先に終わった状態で記録する
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${data.userId} FOR SHARE`;
+    const team = await tx.team.findFirst({
+      where: {
+        users: { some: { id: data.userId } },
+        contest: { problems: { some: { id: data.problemId } } },
+      },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    return await tx.submission.create({
+      data: {
+        code: codeBuffer,
+        codeLength: codeBuffer.length,
+        submittedAt: new Date(),
+        score: null,
+        languageId: data.languageId,
+        userId: data.userId,
+        problemId: data.problemId,
+        teamId: team?.id,
+      },
+    });
   });
 }

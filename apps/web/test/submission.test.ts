@@ -156,3 +156,72 @@ test('サンプル以外のケースは、開催中は管理者にだけ中身�
     testcase: { input: 'hidden', output: 'hidden' },
   });
 });
+
+test('提出したときのチームを記録し、所属を変えても、見られる提出と順位表を変えない', async () => {
+  const { contest, python, problem, red, blue } = await createContestFixture();
+  const input = { code: '1', languageId: python.id, problemId: problem.id };
+  const { id } = await callerFor(red.user).submitCode(input);
+  const submission = await prisma.submission.update({
+    where: { id },
+    data: { status: 'AC', score: 7 },
+  });
+  expect(submission.teamId).toBe(red.team.id);
+
+  const guest = await createUser('guest');
+  const guestSubmission = await callerFor(guest).submitCode(input);
+  await prisma.submission.update({
+    where: { id: guestSubmission.id },
+    data: { status: 'AC', score: 1 },
+  });
+
+  const contestId = contest.id;
+  const setTeam = (userId: string, teamId: number) =>
+    prisma.user.update({
+      where: { id: userId },
+      data: { teams: { set: [{ id: teamId }] } },
+      include: { teams: true },
+    });
+  const redMember = await createUser('red-member', [red.team.id]);
+  const moved = await setTeam(red.user.id, blue.team.id);
+  await setTeam(guest.id, blue.team.id);
+
+  const { teamStandings, userStandings } = await callerFor(moved).getStandings({ contestId });
+  // 開催中に加わった人の、それまでの提出は数えない
+  expect(teamStandings.map((t) => [t.teamId, t.solvedCount, t.totalScore, t.rank])).toEqual([
+    [red.team.id, 1, 7, 1],
+    [blue.team.id, 0, 0, 2],
+  ]);
+  expect(userStandings.find((u) => u.userId === red.user.id)).toMatchObject({ totalScore: 7 });
+  expect(userStandings.find((u) => u.userId === guest.id)).toMatchObject({ solvedCount: 0 });
+
+  const visibleTo = async (user: typeof moved) => {
+    const { items } = await callerFor(user).getSubmissions({ contestId });
+    return items.map((item) => item.id);
+  };
+  expect(await visibleTo(moved)).toEqual([id]); // 自分の提出
+  expect(await visibleTo(blue.user)).toEqual([]);
+  expect(await visibleTo(redMember)).toEqual([id]);
+
+  // 所属を外しても、チームとして提出した人は順位表に残る
+  await prisma.user.update({ where: { id: red.user.id }, data: { teams: { set: [] } } });
+  const { userStandings: after } = await callerFor(redMember).getStandings({ contestId });
+  expect(after.find((u) => u.userId === red.user.id)).toMatchObject({
+    teamName: 'red',
+    totalScore: 7,
+  });
+});
+
+test('チームを書かない前の版の提出にも、受け付けたときのチームを記録する', async () => {
+  const { contest, python, problem, red } = await createContestFixture();
+  const second = await prisma.team.create({ data: { color: '#0f0', contestId: contest.id } });
+  const insert = async (userId: string) => {
+    const [{ teamId }] = await prisma.$queryRaw<{ teamId: number | null }[]>`
+      INSERT INTO "Submission" (code, "codeLength", "submittedAt", "userId", "languageId", "problemId")
+      VALUES ('', 0, now(), ${userId}, ${python.id}, ${problem.id}) RETURNING "teamId"`;
+    return teamId;
+  };
+  expect(await insert(red.user.id)).toBe(red.team.id);
+  expect(await insert((await createUser('guest')).id)).toBeNull();
+  const both = await createUser('both', [red.team.id, second.id]);
+  expect(await insert(both.id)).toBeNull();
+});

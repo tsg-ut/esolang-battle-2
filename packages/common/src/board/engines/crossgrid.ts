@@ -30,8 +30,8 @@ export class CrossGridBoardEngine extends BaseBoardEngine<CrossGridBoardConfig> 
     if (!targetCellId || !state[targetCellId]) return state;
 
     const cell = state[targetCellId];
-    const team = submission.user.teams[0];
-    if (!team) return state;
+    const { teamId } = submission;
+    if (teamId === null) return state;
 
     const subScore = submission.score ?? 0;
     const allowMultiOwner = config.allowMultiOwner ?? false;
@@ -56,18 +56,18 @@ export class CrossGridBoardEngine extends BaseBoardEngine<CrossGridBoardConfig> 
       return {
         ...state,
         [targetCellId]: {
-          ownerTeamIds: [team.id],
+          ownerTeamIds: [teamId],
           score: subScore,
           submissionIds: [submission.id],
         },
       };
     } else if (isSameScore && allowMultiOwner) {
-      if (!cell.ownerTeamIds.includes(team.id)) {
+      if (!cell.ownerTeamIds.includes(teamId)) {
         return {
           ...state,
           [targetCellId]: {
             ...cell,
-            ownerTeamIds: [...cell.ownerTeamIds, team.id].sort(),
+            ownerTeamIds: [...cell.ownerTeamIds, teamId].sort(),
           },
         };
       }

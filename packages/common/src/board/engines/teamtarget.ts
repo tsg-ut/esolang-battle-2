@@ -20,11 +20,11 @@ import { BaseBoardEngine } from './base';
 export class TeamTargetBoardEngine extends BaseBoardEngine<TeamTargetBoardConfig> {
   /** 提出が条件を満たすセルID をすべて返す */
   getTargetCellIds(config: TeamTargetBoardConfig, submission: BoardSubmission): string[] {
-    const team = submission.user.teams[0];
-    if (!team) return [];
+    const { teamId } = submission;
+    if (teamId === null) return [];
 
     const target = {
-      teamId: team.id,
+      teamId,
       languageId: submission.languageId,
       problemId: submission.problemId,
     };
@@ -53,9 +53,9 @@ export class TeamTargetBoardEngine extends BaseBoardEngine<TeamTargetBoardConfig
     let next = state;
     for (const cellId of this.getTargetCellIds(config, submission)) {
       const cellConfig = config.cells[cellId];
-      // 共有セルは提出したチームを所有者に加える (getTargetCellIds で提出者のチームの存在は確認済み)
-      const teamId = cellConfig.shared === true ? submission.user.teams[0].id : cellConfig.teamId;
-      if (teamId === undefined) continue;
+      // 共有セルは提出したチームを所有者に加える (getTargetCellIds でチームの存在は確認済み)
+      const teamId = cellConfig.shared === true ? submission.teamId : cellConfig.teamId;
+      if (teamId === undefined || teamId === null) continue;
 
       const cell = next[cellId] ?? { ownerTeamIds: [], submissionIds: [], score: null };
       if (cell.submissionIds.includes(submission.id)) continue;

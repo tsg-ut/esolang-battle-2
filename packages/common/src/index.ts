@@ -117,6 +117,7 @@ export const submissionSummarySchema = z.object({
   languageId: z.number(),
   userId: z.string(),
   problemId: z.number(),
+  teamId: z.number().nullable(), // 提出したときのチーム
   user: z.object({
     id: z.string(),
     name: z.string().nullable(),

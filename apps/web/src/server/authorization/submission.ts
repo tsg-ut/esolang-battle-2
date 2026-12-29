@@ -16,7 +16,7 @@ export function visibleSubmissions(
   if (abilities.viewAllSubmissions) return inContest;
 
   const own: Prisma.SubmissionWhereInput[] = [{ userId: user.id }];
-  if (teamId !== undefined) own.push({ user: { teams: { some: { id: teamId } } } });
+  if (teamId !== undefined) own.push({ teamId });
   return { ...inContest, OR: own };
 }
 
