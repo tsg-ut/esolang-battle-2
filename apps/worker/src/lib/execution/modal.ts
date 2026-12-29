@@ -11,7 +11,10 @@ import { Readable } from 'node:stream';
 
 import { CASE_TIME_LIMIT_MS } from '@esolang-battle/common';
 
-import { runInBackground } from './background';
+import { runInBackground } from '../background';
+import { parseDurationMs, parseJudgeScriptOutput } from './output';
+import { runCasesInParallel } from './parallel';
+import { createTar, extractTar } from './tar';
 import {
   BackendUnavailableError,
   CODE_FILE,
@@ -19,12 +22,7 @@ import {
   JudgeScriptError,
   TIME_LIMIT_MESSAGE,
   TestCaseWithIO,
-  createTar,
-  extractTar,
-  parseDurationMs,
-  parseJudgeScriptOutput,
-} from './execution';
-import { runCasesInParallel } from './parallel';
+} from './types';
 
 const APP_NAME = 'esolang-battle-2';
 // 使った分だけ課金される。OS の分を含むため、Docker の 512MB より大きくする

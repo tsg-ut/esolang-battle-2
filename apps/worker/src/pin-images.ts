@@ -2,9 +2,9 @@ import { parseArgs } from 'node:util';
 
 import { prisma } from '@esolang-battle/db';
 
-import { type Language, findLanguages } from './lib/languages';
-import { listTags, parseImageReference, resolveDigest } from './lib/registry';
-import { executionBackend, prepareImage } from './lib/runner';
+import { executionBackend, prepareImage } from './lib/execution/runner';
+import { type Language, findLanguages } from './lib/images/languages';
+import { listTags, parseImageReference, resolveDigest } from './lib/images/registry';
 
 // scripts/pin-images.sh が worker のコンテナの中で実行する。
 // 言語のイメージにダイジェストを付け、Docker Hub 側で更新されても判定の環境が変わらないようにする

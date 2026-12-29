@@ -3,8 +3,8 @@ import { parseArgs } from 'node:util';
 import { prisma } from '@esolang-battle/db';
 
 import { findSubmissionToJudge, judge } from './jobs/submission';
-import { findLanguages } from './lib/languages';
-import { executionBackend } from './lib/runner';
+import { executionBackend } from './lib/execution/runner';
+import { findLanguages } from './lib/images/languages';
 
 // scripts/check-judge.sh が worker のコンテナの中で実行する。
 // 判定済みの提出をもう一度実行し、記録されている結果と同じになるかを調べる。DB は変更しない

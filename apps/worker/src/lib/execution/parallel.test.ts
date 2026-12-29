@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ExecutionResult, SKIPPED_RESULT } from './execution';
 import { runCasesInParallel } from './parallel';
+import { ExecutionResult, SKIPPED_RESULT } from './types';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const result = (timedOut = false): ExecutionResult => ({

@@ -6,7 +6,9 @@ import {
   TOTAL_TIME_LIMIT_MS,
 } from '@esolang-battle/common';
 
-import { runInBackground } from './background';
+import { runInBackground } from '../background';
+import { parseDurationMs, parseJudgeScriptOutput } from './output';
+import { createTar, extractTar } from './tar';
 import {
   CODE_FILE,
   ExecutionResult,
@@ -14,11 +16,7 @@ import {
   SKIPPED_RESULT,
   TIME_LIMIT_MESSAGE,
   TestCaseWithIO,
-  createTar,
-  extractTar,
-  parseDurationMs,
-  parseJudgeScriptOutput,
-} from './execution';
+} from './types';
 
 const docker = new Docker();
 
