@@ -1,6 +1,6 @@
 'use client';
 
-import { ContestVisibilitySelect } from '@/components/admin/ContestVisibilitySelect';
+import { ContestVisibilityRadio } from '@/components/admin/ContestVisibilityRadio';
 import { useConfirmExposure } from '@/components/admin/useConfirmExposure';
 import { Create, useForm } from '@refinedev/antd';
 import { DatePicker, Form, Input, Select } from 'antd';
@@ -9,7 +9,7 @@ import dayjs from 'dayjs';
 export default function ContestCreate() {
   const { formProps, saveButtonProps } = useForm({
     defaultFormValues: {
-      visibility: 'PRIVATE',
+      isPublic: false,
       scoreOrder: 'DESC',
     },
   });
@@ -57,8 +57,8 @@ export default function ContestCreate() {
               ]}
             />
           </Form.Item>
-          <Form.Item label="Visibility" name="visibility" rules={[{ required: true }]}>
-            <ContestVisibilitySelect />
+          <Form.Item label="Visibility" name="isPublic">
+            <ContestVisibilityRadio />
           </Form.Item>
         </div>
       </Form>

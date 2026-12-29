@@ -44,7 +44,7 @@ export function CopyToContestButton({
     findExposures(null, {
       startAt: new Date(target.startAt),
       endAt: new Date(target.endAt),
-      visibility: target.visibility,
+      isPublic: target.isPublic,
     }).length > 0;
 
   const handleCopy = async () => {

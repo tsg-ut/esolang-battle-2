@@ -123,9 +123,7 @@ model Contest {
   name       String
   startAt    DateTime
   endAt      DateTime
-  isPublic   Boolean   @default(true)
-  /// When not public, team members can also see the contest. Without it, only the staff can
-  isLimited  Boolean   @default(false)
+  isPublic   Boolean   @default(true) /// When false, only the staff and the team members can see it
   scoreOrder SortOrder @default(DESC)
 
   problems Problem[]

@@ -37,7 +37,7 @@ export const problemRouter = router({
       })),
     };
   }),
-  // contestId を省略できると、非公開・開始前のコンテストの問題まで返してしまうため必須にする
+  // contestId を省略できると、見られない・開始前のコンテストの問題まで返してしまうため必須にする
   listProblems: publicProcedure.input(contestIdSchema).query(async ({ ctx, input }) => {
     await requireContest(ctx.prisma, ctx.user, input.contestId, 'viewContent');
     const problems = await findAllProblems(ctx.prisma, input.contestId);

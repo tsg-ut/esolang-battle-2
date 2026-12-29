@@ -131,7 +131,7 @@ const CONTEST_MANAGEMENT: Record<string, [Level, (fixture: Fixture) => unknown]>
       name: `${name}!`,
       startAt,
       endAt,
-      visibility: isPublic ? 'PUBLIC' : 'PRIVATE',
+      isPublic,
       scoreOrder,
     }),
   ],
@@ -299,8 +299,10 @@ test.each([
     );
     const expectRefused = async (user: keyof typeof users, name: string, input: unknown) => {
       const isStaff = user === 'tester' || user === 'admin';
+      // participant は red のメンバーなので、限定公開でもコンテストは見える。
       // 別のコンテスト (emptyContest) は公開しているため、いつも FORBIDDEN になる
-      const expected = isStaff || name === 'adminDeleteContests' ? 'FORBIDDEN' : refused;
+      const canSee = isStaff || user === 'participant' || name === 'adminDeleteContests';
+      const expected = canSee ? 'FORBIDDEN' : refused;
       const actual = await callByName(callerFor(users[user]), name, input);
       expect([user, name, actual]).toEqual([user, name, expected]);
     };
@@ -403,7 +405,7 @@ test('管理の対象は、入力のコンテストではなく、実際に属�
   });
   const caller = callerFor(admin);
 
-  // 担当するコンテストを入力しても、非公開のコンテストのものとして拒む
+  // 担当するコンテストを入力しても、限定公開のコンテストのものとして拒む
   const contestId = visible.contest.id;
   const problem = { contestId, title: 'new', problemStatement: 'new' };
   const testCase = { problemId: visible.problem.id, input: '', output: '', isSample: true };
@@ -415,7 +417,7 @@ test('管理の対象は、入力のコンテストではなく、実際に属�
   ]).toEqual(['NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND']);
   expect(
     await outcome(caller.adminDeleteTeams({ ids: [hidden.red.team.id] })),
-    '非公開のコンテストの対象は、存在も分からない'
+    '限定公開のコンテストの対象は、存在も分からない'
   ).toBe('NOT_FOUND');
   expect(await outcome(caller.adminDeleteTeams({ ids: [999_999] }))).toBe('NOT_FOUND');
   // 1 つでも権限のない対象があれば、何もしない
@@ -428,11 +430,7 @@ test('管理の対象は、入力のコンテストではなく、実際に属�
 const VIEWERS = ['anonymous', 'guest', 'red', 'mate', 'blue', 'admin'] as const;
 type Viewer = (typeof VIEWERS)[number];
 
-async function createScene(options: {
-  period: ContestPeriod;
-  isPublic: boolean;
-  isLimited?: boolean;
-}) {
+async function createScene(options: { period: ContestPeriod; isPublic: boolean }) {
   const fixture = await createContestFixture(options);
   const { contest, problem, python, red, blue } = fixture;
   const users = {
@@ -486,30 +484,25 @@ const needsLogin = (outcomes: Outcomes): Outcomes => ({ ...outcomes, anonymous: 
 
 // overview: 名前、時刻、チーム。content: 問題、盤面、順位表。submit: 提出
 const CONTEST_ACCESS = [
-  { isPublic: true, isLimited: false, period: 'before', overview: everyone, content: onlyAdmin },
-  { isPublic: true, isLimited: false, period: 'running', overview: everyone, content: everyone },
-  { isPublic: true, isLimited: false, period: 'over', overview: everyone, content: everyone },
-  { isPublic: false, isLimited: false, period: 'before', overview: onlyAdmin, content: onlyAdmin },
-  { isPublic: false, isLimited: false, period: 'running', overview: onlyAdmin, content: onlyAdmin },
-  { isPublic: false, isLimited: false, period: 'over', overview: onlyAdmin, content: onlyAdmin },
-  { isPublic: false, isLimited: true, period: 'before', overview: onlyMembers, content: onlyAdmin },
+  { isPublic: true, period: 'before', overview: everyone, content: onlyAdmin },
+  { isPublic: true, period: 'running', overview: everyone, content: everyone },
+  { isPublic: true, period: 'over', overview: everyone, content: everyone },
+  { isPublic: false, period: 'before', overview: onlyMembers, content: onlyAdmin },
   {
     isPublic: false,
-    isLimited: true,
     period: 'running',
     overview: onlyMembers,
     content: onlyMembers,
   },
-  { isPublic: false, isLimited: true, period: 'over', overview: onlyMembers, content: onlyMembers },
+  { isPublic: false, period: 'over', overview: onlyMembers, content: onlyMembers },
 ] as const;
 
 describe.each(CONTEST_ACCESS)(
-  'コンテスト (公開: $isPublic、限定公開: $isLimited、時期: $period)',
-  ({ isPublic, isLimited, period, overview, content }) => {
+  'コンテスト (公開: $isPublic、時期: $period)',
+  ({ isPublic, period, overview, content }) => {
     test('見られる人と提出できる人', async () => {
       const { contest, problem, python, red, users, callers } = await createScene({
         isPublic,
-        isLimited,
         period,
       });
       const contestId = contest.id;
@@ -558,13 +551,11 @@ const nothing: string[] = [];
 const VISIBLE_SUBMISSIONS = [
   {
     isPublic: true,
-    isLimited: false,
     period: 'before',
     list: { guest: nothing, red: nothing, mate: nothing, blue: nothing, admin: EVERY_SUBMISSION },
   },
   {
     isPublic: true,
-    isLimited: false,
     period: 'running',
     list: {
       guest: ['guest'],
@@ -576,7 +567,6 @@ const VISIBLE_SUBMISSIONS = [
   },
   {
     isPublic: true,
-    isLimited: false,
     period: 'over',
     list: {
       guest: EVERY_SUBMISSION,
@@ -588,19 +578,6 @@ const VISIBLE_SUBMISSIONS = [
   },
   {
     isPublic: false,
-    isLimited: false,
-    period: 'running',
-    list: { guest: nothing, red: nothing, mate: nothing, blue: nothing, admin: EVERY_SUBMISSION },
-  },
-  {
-    isPublic: false,
-    isLimited: false,
-    period: 'over',
-    list: { guest: nothing, red: nothing, mate: nothing, blue: nothing, admin: EVERY_SUBMISSION },
-  },
-  {
-    isPublic: false,
-    isLimited: true,
     period: 'running',
     list: {
       guest: nothing,
@@ -612,7 +589,6 @@ const VISIBLE_SUBMISSIONS = [
   },
   {
     isPublic: false,
-    isLimited: true,
     period: 'over',
     list: {
       guest: nothing,
@@ -625,11 +601,10 @@ const VISIBLE_SUBMISSIONS = [
 ] as const;
 
 test.each(VISIBLE_SUBMISSIONS)(
-  '見られる提出は、一覧、件数、REST API、詳細で同じ (公開: $isPublic、限定公開: $isLimited、時期: $period)',
-  async ({ isPublic, isLimited, period, list }) => {
+  '見られる提出は、一覧、件数、REST API、詳細で同じ (公開: $isPublic、時期: $period)',
+  async ({ isPublic, period, list }) => {
     const { contest, callers, users, blue, submissionIds } = await createScene({
       isPublic,
-      isLimited,
       period,
     });
     const ids = [...submissionIds.keys()];

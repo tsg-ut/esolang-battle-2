@@ -28,14 +28,13 @@ export type ContestPeriod = 'before' | 'running' | 'over';
 export async function createContestFixture({
   period = 'running',
   isPublic = true,
-  isLimited = false,
-}: { period?: ContestPeriod; isPublic?: boolean; isLimited?: boolean } = {}) {
+}: { period?: ContestPeriod; isPublic?: boolean } = {}) {
   const offset = { before: HOUR_MS, running: -HOUR_MS, over: -3 * HOUR_MS }[period];
   const startAt = new Date(Date.now() + offset);
   const endAt = new Date(startAt.getTime() + 2 * HOUR_MS);
 
   const contest = await prisma.contest.create({
-    data: { name: 'test', startAt, endAt, isPublic, isLimited, scoreOrder: 'ASC' },
+    data: { name: 'test', startAt, endAt, isPublic, scoreOrder: 'ASC' },
   });
   const [python, other] = await Promise.all(
     ['python', 'other'].map((name) =>
