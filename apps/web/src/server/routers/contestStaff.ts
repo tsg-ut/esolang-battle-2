@@ -4,9 +4,9 @@ import { z } from 'zod';
 
 import type { TransactionClient } from '@esolang-battle/db';
 
-import { type Actor, requireContest } from '../authorization/contest';
+import { type Actor, findManagementRole, requireContest } from '../authorization/contest';
 import { appointStaff } from '../authorization/membership';
-import { contestProcedure, router } from '../trpc';
+import { contestProcedure, publicProcedure, router } from '../trpc';
 
 const targetSchema = z.object({ contestId: z.number(), userId: z.string() });
 const contestOf = (_prisma: unknown, input: { contestId: number }) => [input.contestId];
@@ -29,6 +29,11 @@ async function requireAppointer(
 }
 
 export const contestStaffRouter = router({
+  /** 担当するコンテストの中で最も強い役割。管理画面のどこを表示するかを決めるために使う */
+  getManagementRole: publicProcedure.query(async ({ ctx }) => ({
+    role: await findManagementRole(ctx.prisma, ctx.user),
+  })),
+
   adminGetContestStaff: contestProcedure(
     'viewManagement',
     z.object({ contestId: z.number() }),

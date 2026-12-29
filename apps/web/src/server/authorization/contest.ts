@@ -2,7 +2,12 @@ import { TRPCError } from '@trpc/server';
 
 import type { Prisma, TransactionClient } from '@esolang-battle/db';
 
-import { type ContestAbilities, decideContestAbilities, getContestPhase } from './policy';
+import {
+  type ContestAbilities,
+  type ContestRole,
+  decideContestAbilities,
+  getContestPhase,
+} from './policy';
 
 /** リクエストごとに DB から読んだ利用者 (server/trpc.ts と lib/auth.ts)。未ログインなら undefined */
 export type Actor =
@@ -89,6 +94,20 @@ export function viewableManagementContests(user: NonNullable<Actor>): Prisma.Con
 export function manageableContests(user: NonNullable<Actor>): Prisma.ContestWhereInput {
   if (user.isAdmin) return {};
   return { staff: { some: { userId: user.id, revokedAt: null, role: 'ADMIN' } } };
+}
+
+/** 担当するコンテストの中で最も強い役割。画面の表示だけに使い、許可の判定には使わない */
+export async function findManagementRole(
+  prisma: TransactionClient,
+  user: Actor
+): Promise<ContestRole> {
+  if (!user) return null;
+  if (user.isAdmin) return 'ROOT';
+  const staff = await prisma.contestStaff.findMany({
+    where: { userId: user.id, revokedAt: null },
+    select: { role: true },
+  });
+  return staff.find(({ role }) => role === 'ADMIN')?.role ?? staff[0]?.role ?? null;
 }
 
 /** 一覧に出すコンテストの条件。viewOverview を許すコンテストと同じにする */

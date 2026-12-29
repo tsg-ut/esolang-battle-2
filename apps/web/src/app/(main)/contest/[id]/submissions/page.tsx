@@ -28,7 +28,6 @@ export default function SubmissionsPage() {
   const myTeam = me?.teams.find((t) => t.contestId === contestId);
 
   const { data: contest } = trpc.getContest.useQuery({ contestId });
-  const isOver = contest ? new Date() > new Date(contest.endAt) : false;
 
   // URLから状態を取得
   const scope = (searchParams.get('scope') as Scope) || undefined;
@@ -323,7 +322,7 @@ export default function SubmissionsPage() {
         >
           自チームの提出
         </Button>
-        {(me?.isAdmin || isOver) && (
+        {contest?.abilities.viewAllSubmissions && (
           <Button
             type={scope === 'all' ? 'primary' : 'default'}
             onClick={() => updateUrl({ scope: 'all', page: '1' })}

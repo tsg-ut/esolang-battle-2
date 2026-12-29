@@ -1,6 +1,6 @@
 import type { Prisma } from '@esolang-battle/db';
 
-import type { Actor, ContestAccess } from './contest';
+import { type Actor, type ContestAccess, visibleContests } from './contest';
 
 type LoggedInActor = NonNullable<Actor>;
 
@@ -24,5 +24,6 @@ export function visibleSubmissions(
 
 /** コンテストを指定しない一覧で見られる提出の条件 */
 export function visibleSubmissionsAcrossContests(user: LoggedInActor): Prisma.SubmissionWhereInput {
-  return user.isAdmin ? {} : { userId: user.id };
+  // 自分の提出でも、任命やチームから外れて見られなくなったコンテストのものは出さない
+  return user.isAdmin ? {} : { userId: user.id, problem: { contest: visibleContests(user) } };
 }

@@ -548,14 +548,15 @@ export const adminRouter = router({
     }
 
     const before = id ? await ctx.prisma.board.findUniqueOrThrow({ where: { id } }) : null;
-    const state = input.state ?? before?.state ?? {};
-    if (!isDeepStrictEqual(state, before?.state ?? {})) {
+    const { state } = input;
+    if (state !== undefined && !isDeepStrictEqual(state, before?.state ?? {})) {
       await requireContest(ctx.prisma, ctx.user, contestId, 'administer');
     }
 
+    // state を変えないときは書かない。確かめている間に worker が更新した盤面を、古い内容に戻さないため
     return id
       ? await ctx.prisma.board.update({ where: { id }, data: { ...data, state } })
-      : await ctx.prisma.board.create({ data: { ...data, contestId, state } });
+      : await ctx.prisma.board.create({ data: { ...data, contestId, state: state ?? {} } });
   }),
   adminRecalculateBoard: contestProcedure(
     'manage',
