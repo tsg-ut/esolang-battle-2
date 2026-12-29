@@ -278,3 +278,37 @@ test('利用者の検索は、担当するスタッフにだけ、メールア�
   expect(found).toEqual([{ id: red.user.id, name: 'red', image: undefined }]);
   await expect(callerFor(admin).adminSearchUsers({ contestId, name: ' ' })).rejects.toThrow();
 });
+
+test('画面に使う役割は、担当するコンテストの中で最も強いものを返す', async () => {
+  const { contestId, root, admin, red } = await createScene();
+  const other = await createContestFixture();
+  await callerFor(root).adminAppointContestStaff({
+    contestId: other.contest.id,
+    userId: admin.id,
+    role: 'TESTER',
+  });
+  const roleOf = async (user: Parameters<typeof callerFor>[0]) =>
+    (await callerFor(user).getManagementRole()).role;
+  expect(await roleOf(null)).toBeNull();
+  expect(await roleOf(red.user)).toBeNull();
+  expect(await roleOf(admin)).toBe('ADMIN');
+  expect(await roleOf(root)).toBe('ROOT');
+  await callerFor(root).adminRevokeContestStaff({ contestId, userId: admin.id });
+  expect(await roleOf(admin)).toBe('TESTER');
+});
+
+test('提出の一覧に、ほかのコンテストのチームを含めない', async () => {
+  const { contestId, root, red, python, problem } = await createScene();
+  const hidden = await createContestFixture({ isPublic: false });
+  await callerFor(root).adminUpdateUserTeam({
+    userId: red.user.id,
+    teamIds: [red.team.id, hidden.red.team.id],
+  });
+  await callerFor(red.user).submitCode({
+    code: '1',
+    languageId: python.id,
+    problemId: problem.id,
+  });
+  const { items } = await callerFor(root).getSubmissions({ contestId });
+  expect(items[0].user.teams.map((team) => team.id)).toEqual([red.team.id]);
+});

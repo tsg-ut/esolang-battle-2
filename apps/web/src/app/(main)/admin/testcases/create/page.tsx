@@ -21,7 +21,7 @@ function TestCaseCreateForm() {
     defaultValue: problemIdParam ? Number(problemIdParam) : undefined,
   });
 
-  const { data: allLanguages } = trpc.adminGetLanguages.useQuery();
+  const { data: allLanguages } = trpc.getLanguages.useQuery();
 
   return (
     <Create saveButtonProps={saveButtonProps}>

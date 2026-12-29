@@ -2,6 +2,7 @@
 
 import React from 'react';
 
+import { useManagementRole } from '@/components/admin/useManagementRole';
 import { trpc } from '@/utils/trpc';
 import { Edit, useForm, useSelect } from '@refinedev/antd';
 import { useParsed } from '@refinedev/core';
@@ -10,6 +11,7 @@ import { Checkbox, Form, Input, Select } from 'antd';
 export default function TestCaseEdit() {
   const { id } = useParsed();
   const testCaseId = id ? Number(id) : undefined;
+  const { role } = useManagementRole();
 
   const { formProps, saveButtonProps, form } = useForm({
     redirect: false,
@@ -20,7 +22,7 @@ export default function TestCaseEdit() {
     { enabled: !!testCaseId }
   );
 
-  const { data: allLanguages } = trpc.adminGetLanguages.useQuery();
+  const { data: allLanguages } = trpc.getLanguages.useQuery();
 
   const currentValues = Form.useWatch([], form) as any;
 
@@ -42,7 +44,10 @@ export default function TestCaseEdit() {
 
   return (
     <Edit
-      saveButtonProps={{ ...saveButtonProps, disabled: saveButtonProps.disabled || !isChanged }}
+      saveButtonProps={{
+        ...saveButtonProps,
+        disabled: saveButtonProps.disabled || role === 'TESTER' || !isChanged,
+      }}
     >
       <Form {...formProps} layout="vertical">
         <Form.Item label="Problem" name="problemId" rules={[{ required: true }]}>

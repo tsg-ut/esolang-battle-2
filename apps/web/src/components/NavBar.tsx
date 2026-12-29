@@ -24,7 +24,9 @@ export default function NavBar() {
     }
   }, [status, refetch]);
 
-  const isAdmin = me?.isAdmin;
+  const { data: management } = trpc.getManagementRole.useQuery(undefined, {
+    enabled: status === 'authenticated',
+  });
 
   const isActive = (path: string) => {
     if (path === '/') return pathname === '/';
@@ -63,8 +65,8 @@ export default function NavBar() {
       </Space>
 
       <Space size="middle" wrap className="justify-end">
-        {isAdmin && (
-          <Link href="/admin/users">
+        {me && management?.role && (
+          <Link href="/admin">
             <Button
               type={isActive('/admin') ? 'primary' : 'default'}
               icon={<SettingOutlined />}

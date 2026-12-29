@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 import { useRouter } from 'next/navigation';
 
+import { createAccessControl, useManagementRole } from '@/components/admin/useManagementRole';
 import { trpcDataProvider } from '@/lib/refine-trpc-provider';
-import { trpc } from '@/utils/trpc';
 import {
   AppstoreOutlined,
   CheckSquareOutlined,
@@ -27,7 +27,7 @@ import routerProvider from '@refinedev/nextjs-router';
 import { App as AntdApp, ConfigProvider } from 'antd';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { data: me, isLoading } = trpc.me.useQuery();
+  const { role, isLoading } = useManagementRole();
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
 
@@ -36,10 +36,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, []);
 
   useEffect(() => {
-    if (mounted && !isLoading && (!me || !me.isAdmin)) {
+    if (mounted && !isLoading && !role) {
       router.push('/');
     }
-  }, [me, isLoading, router, mounted]);
+  }, [role, isLoading, router, mounted]);
+
+  const accessControl = useMemo(() => createAccessControl(role), [role]);
 
   if (!mounted || isLoading) {
     return (
@@ -49,7 +51,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  if (!me || !me.isAdmin) return null;
+  if (!role) return null;
 
   return (
     <RefineKbarProvider>
@@ -65,6 +67,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             dataProvider={trpcDataProvider()}
             notificationProvider={useNotificationProvider}
             routerProvider={routerProvider}
+            accessControlProvider={accessControl}
             resources={[
               // --- マスターデータ (コンテスト非依存) ---
               {

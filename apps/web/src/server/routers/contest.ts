@@ -48,7 +48,12 @@ export const contestRouter = router({
     }),
   getContest: publicProcedure.input(contestIdSchema).query(async ({ ctx, input }) => {
     // コンテスト名・時刻は開始前でも表示する (コンテストページのヘッダーで「開始前」と表示するため)
-    await requireContest(ctx.prisma, ctx.user, input.contestId, 'viewOverview');
+    const { abilities } = await requireContest(
+      ctx.prisma,
+      ctx.user,
+      input.contestId,
+      'viewOverview'
+    );
     const contest = await ctx.prisma.contest.findUnique({
       where: { id: input.contestId },
     });
@@ -60,6 +65,8 @@ export const contestRouter = router({
       endAt: contest.endAt.toISOString(),
       isPublic: contest.isPublic,
       scoreOrder: contest.scoreOrder,
+      /** 利用者ができること。画面に出す操作を選ぶために使う */
+      abilities,
     };
   }),
   getTeams: publicProcedure.input(contestIdSchema).query(async ({ ctx, input }) => {

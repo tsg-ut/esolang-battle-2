@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import { BulkDeleteButton } from '@/components/admin/BulkDeleteButton';
+import { ContestStaffTab } from '@/components/admin/ContestStaffTab';
 import { trpc } from '@/utils/trpc';
 import { DeleteOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons';
 import { DeleteButton, Edit, EditButton, useForm, useTable } from '@refinedev/antd';
@@ -43,6 +44,9 @@ export default function ContestEdit() {
     { enabled: !!contestId }
   );
 
+  const canManage = initialContest?.abilities.manage ?? false;
+  const canAdminister = initialContest?.abilities.administer ?? false;
+
   const isChanged =
     initialContest &&
     currentValues &&
@@ -67,7 +71,7 @@ export default function ContestEdit() {
 
   const adjustedSaveButtonProps = {
     ...saveButtonProps,
-    disabled: saveButtonProps.disabled || !isChanged,
+    disabled: saveButtonProps.disabled || !canManage || !isChanged,
     style: { display: activeTab === 'info' ? 'inline-flex' : 'none' },
   };
 
@@ -83,7 +87,10 @@ export default function ContestEdit() {
           Configure Board (B#{board.id})
         </Button>
       ) : (
-        <Button onClick={() => router.push(`/admin/boards/create?contestId=${contestId}`)}>
+        <Button
+          disabled={!canManage}
+          onClick={() => router.push(`/admin/boards/create?contestId=${contestId}`)}
+        >
           Create Board
         </Button>
       )
@@ -162,26 +169,48 @@ export default function ContestEdit() {
         </Tabs.TabPane>
 
         <Tabs.TabPane tab="Board Configuration" key="board">
-          {contestId && <BoardSubEdit contestId={contestId} />}
+          {contestId && (
+            <BoardSubEdit
+              contestId={contestId}
+              canManage={canManage}
+              canAdminister={canAdminister}
+            />
+          )}
         </Tabs.TabPane>
 
         <Tabs.TabPane tab="Problems" key="problems">
-          {contestId && <ProblemSubList contestId={contestId} />}
+          {contestId && <ProblemSubList contestId={contestId} canManage={canManage} />}
         </Tabs.TabPane>
 
         <Tabs.TabPane tab="Teams" key="teams">
-          {contestId && <TeamSubList contestId={contestId} />}
+          {contestId && <TeamSubList contestId={contestId} canManage={canManage} />}
         </Tabs.TabPane>
 
         <Tabs.TabPane tab="Submissions" key="submissions">
-          {contestId && <SubmissionSubList contestId={contestId} />}
+          {contestId && <SubmissionSubList contestId={contestId} canAdminister={canAdminister} />}
+        </Tabs.TabPane>
+
+        <Tabs.TabPane tab="Staff" key="staff">
+          {contestId && (
+            <ContestStaffTab
+              contestId={contestId}
+              canManage={canManage}
+              canAdminister={canAdminister}
+            />
+          )}
         </Tabs.TabPane>
       </Tabs>
     </Edit>
   );
 }
 
-function SubmissionSubList({ contestId }: { contestId: number }) {
+function SubmissionSubList({
+  contestId,
+  canAdminister,
+}: {
+  contestId: number;
+  canAdminister: boolean;
+}) {
   const { message } = App.useApp();
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const { data, isLoading, refetch } = trpc.getSubmissions.useQuery({
@@ -288,20 +317,24 @@ function SubmissionSubList({ contestId }: { contestId: number }) {
               }
             />
           </Tooltip>
-          <Tooltip title="Edit Submission">
-            <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-          </Tooltip>
-          <Popconfirm
-            title="Are you sure you want to delete this submission?"
-            onConfirm={() => handleDelete(record.id)}
-          >
-            <Button
-              size="small"
-              danger
-              icon={<DeleteOutlined />}
-              loading={deleteMutation.isPending && deleteMutation.variables?.id === record.id}
-            />
-          </Popconfirm>
+          {canAdminister && (
+            <>
+              <Tooltip title="Edit Submission">
+                <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
+              </Tooltip>
+              <Popconfirm
+                title="Are you sure you want to delete this submission?"
+                onConfirm={() => handleDelete(record.id)}
+              >
+                <Button
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  loading={deleteMutation.isPending && deleteMutation.variables?.id === record.id}
+                />
+              </Popconfirm>
+            </>
+          )}
         </Space>
       ),
     },
@@ -372,7 +405,15 @@ function SubmissionSubList({ contestId }: { contestId: number }) {
   );
 }
 
-function BoardSubEdit({ contestId }: { contestId: number }) {
+function BoardSubEdit({
+  contestId,
+  canManage,
+  canAdminister,
+}: {
+  contestId: number;
+  canManage: boolean;
+  canAdminister: boolean;
+}) {
   const { data: board, isLoading, refetch } = trpc.adminGetBoardByContestId.useQuery({ contestId });
   const upsertBoardMutation = trpc.adminUpsertBoard.useMutation();
   const recalculateMutation = trpc.adminRecalculateBoard.useMutation();
@@ -417,7 +458,6 @@ function BoardSubEdit({ contestId }: { contestId: number }) {
   }, [board?.id, form]);
 
   const onFinish = async (values: any) => {
-    console.log('onFinish called with:', values);
     try {
       const parsedConfig = JSON.parse(values.config);
       const parsedState = JSON.parse(values.state);
@@ -426,7 +466,11 @@ function BoardSubEdit({ contestId }: { contestId: number }) {
         contestId,
         type: values.type,
         config: parsedConfig,
-        state: parsedState,
+        // 変えていなければ送らない。開いている間に更新された盤面を、古い内容に戻さないため
+        state:
+          normalizeJson(parsedState) !== normalizeJson(board?.state ?? {})
+            ? parsedState
+            : undefined,
       });
       message.success('Board saved successfully');
       refetch();
@@ -469,7 +513,11 @@ function BoardSubEdit({ contestId }: { contestId: number }) {
           extra={
             <Space>
               {board && (
-                <Button onClick={handleRecalculate} loading={recalculateMutation.isPending}>
+                <Button
+                  onClick={handleRecalculate}
+                  loading={recalculateMutation.isPending}
+                  disabled={!canManage}
+                >
                   Recalculate
                 </Button>
               )}
@@ -477,7 +525,7 @@ function BoardSubEdit({ contestId }: { contestId: number }) {
                 type="primary"
                 onClick={() => form.submit()}
                 loading={upsertBoardMutation.isPending}
-                disabled={upsertBoardMutation.isPending || !isChanged}
+                disabled={upsertBoardMutation.isPending || !canManage || !isChanged}
               >
                 {board ? 'Save Changes' : 'Create Board'}
               </Button>
@@ -508,6 +556,7 @@ function BoardSubEdit({ contestId }: { contestId: number }) {
             <Form.Item label="State (JSON)" name="state" rules={[{ required: true }]}>
               <Input.TextArea
                 rows={20}
+                readOnly={!canAdminister}
                 style={{ fontFamily: 'monospace', fontSize: '12px' }}
                 placeholder="{}"
               />
@@ -519,7 +568,7 @@ function BoardSubEdit({ contestId }: { contestId: number }) {
   );
 }
 
-function ProblemSubList({ contestId }: { contestId: number }) {
+function ProblemSubList({ contestId, canManage }: { contestId: number; canManage: boolean }) {
   const router = useRouter();
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const { tableProps } = useTable({
@@ -535,6 +584,7 @@ function ProblemSubList({ contestId }: { contestId: number }) {
       <Space style={{ marginBottom: '16px' }}>
         <Button
           type="primary"
+          disabled={!canManage}
           onClick={() => router.push(`/admin/problems/create?contestId=${contestId}`)}
         >
           Add Problem
@@ -576,7 +626,7 @@ function ProblemSubList({ contestId }: { contestId: number }) {
   );
 }
 
-function TeamSubList({ contestId }: { contestId: number }) {
+function TeamSubList({ contestId, canManage }: { contestId: number; canManage: boolean }) {
   const router = useRouter();
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const { tableProps } = useTable({
@@ -592,6 +642,7 @@ function TeamSubList({ contestId }: { contestId: number }) {
       <Space style={{ marginBottom: '16px' }}>
         <Button
           type="primary"
+          disabled={!canManage}
           onClick={() => router.push(`/admin/teams/create?contestId=${contestId}`)}
         >
           Add Team

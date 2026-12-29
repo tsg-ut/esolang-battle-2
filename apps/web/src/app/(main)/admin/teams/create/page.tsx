@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 
 import { useSearchParams } from 'next/navigation';
 
+import { UserSelect } from '@/components/admin/UserSelect';
 import { Create, useForm, useSelect } from '@refinedev/antd';
 import { ColorPicker, Form, Input, Select } from 'antd';
 
@@ -11,16 +12,11 @@ export default function TeamCreate() {
   const { formProps, saveButtonProps, form } = useForm({});
   const searchParams = useSearchParams();
   const contestId = searchParams.get('contestId');
+  const selectedContestId = Form.useWatch('contestId', form) as number | undefined;
 
   const { selectProps: contestSelectProps } = useSelect({
     resource: 'contests',
     optionLabel: (item) => `${(item as any).name}(#${(item as any).id})`,
-    optionValue: 'id',
-  });
-
-  const { selectProps: userSelectProps } = useSelect({
-    resource: 'users',
-    optionLabel: (item) => `${(item as any).name || 'No Name'} (${(item as any).id})`,
     optionValue: 'id',
   });
 
@@ -49,17 +45,7 @@ export default function TeamCreate() {
           <Input placeholder="e.g. Team Blue" />
         </Form.Item>
         <Form.Item label="Members" name="userIds">
-          <Select
-            {...userSelectProps}
-            mode="multiple"
-            placeholder="Select users"
-            showSearch
-            filterOption={(input, option) =>
-              String(option?.label ?? '')
-                .toLowerCase()
-                .includes(input.toLowerCase())
-            }
-          />
+          <UserSelect mode="multiple" contestId={selectedContestId} />
         </Form.Item>
         <Form.Item label="Color" name="color" rules={[{ required: true }]} trigger="onChange">
           <ColorPicker

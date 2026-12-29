@@ -56,6 +56,7 @@ const REQUIRED_LEVEL = {
     'getContests',
     'getLanguage',
     'getLanguages',
+    'getManagementRole',
     'getProblem',
     'getStandings',
     'getTeams',

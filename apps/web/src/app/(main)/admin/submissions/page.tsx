@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 
+import { useManagementRole } from '@/components/admin/useManagementRole';
 import { trpc } from '@/utils/trpc';
 import { DeleteOutlined, EditOutlined, EyeOutlined, ReloadOutlined } from '@ant-design/icons';
 import { List, useTable } from '@refinedev/antd';
@@ -38,7 +39,9 @@ export default function SubmissionList() {
 
   const { data: languages } = trpc.getLanguages.useQuery();
   const { data: problems } = trpc.adminGetProblems.useQuery();
-  const { data: users } = trpc.adminGetUsers.useQuery();
+  const { role } = useManagementRole();
+  const isRoot = role === 'ROOT';
+  const { data: users } = trpc.adminGetUsers.useQuery(undefined, { enabled: isRoot });
 
   const updateMutation = trpc.adminUpdateSubmission.useMutation();
   const deleteMutation = trpc.adminDeleteSubmission.useMutation();
@@ -71,8 +74,9 @@ export default function SubmissionList() {
   }, [languages]);
 
   const userFilters = useMemo(() => {
-    return users?.map((u) => ({ text: u.name, value: u.name })) || [];
-  }, [users]);
+    const names = new Set(tableProps.dataSource?.map((s: any) => s.userName));
+    return [...names].filter(Boolean).map((name) => ({ text: name, value: name }));
+  }, [tableProps.dataSource]);
 
   const handleEdit = (record: any) => {
     setEditingSubmission(record);
@@ -104,8 +108,7 @@ export default function SubmissionList() {
     }
   };
 
-  const handleDeleteMany = async () => {
-    const ids = selectedRowKeys as number[];
+  const handleDeleteMany = async (ids: number[]) => {
     try {
       await deleteManyMutation.mutateAsync({ ids });
       message.success(`${ids.length} submissions and related executions deleted`);
@@ -224,7 +227,10 @@ export default function SubmissionList() {
               size="small"
               icon={<EyeOutlined />}
               onClick={() =>
-                window.open(`/contest/${record.problemId}/submissions/${record.id}`, '_blank')
+                window.open(
+                  `/contest/${record.problem.contestId}/submissions/${record.id}`,
+                  '_blank'
+                )
               }
             />
           </Tooltip>
@@ -232,28 +238,35 @@ export default function SubmissionList() {
             <Button
               size="small"
               icon={<ReloadOutlined />}
+              disabled={role === 'TESTER'}
               onClick={() => handleRejudge([record.id])}
               loading={
                 rejudgeMutation.isPending && rejudgeMutation.variables?.ids.includes(record.id)
               }
             />
           </Tooltip>
-          <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
-          <Popconfirm
-            title="Delete?"
-            description="Related executions will be deleted."
-            onConfirm={() => {
-              setSelectedRowKeys([record.id]);
-              handleDeleteMany();
-            }}
-          >
-            <Button
-              size="small"
-              danger
-              icon={<DeleteOutlined />}
-              loading={deleteManyMutation.isPending && selectedRowKeys.includes(record.id)}
-            />
-          </Popconfirm>
+          {isRoot && (
+            <>
+              <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)} />
+              <Popconfirm
+                title="Delete?"
+                description="Related executions will be deleted."
+                onConfirm={() => {
+                  handleDeleteMany([record.id]);
+                }}
+              >
+                <Button
+                  size="small"
+                  danger
+                  icon={<DeleteOutlined />}
+                  loading={
+                    deleteManyMutation.isPending &&
+                    deleteManyMutation.variables?.ids.includes(record.id)
+                  }
+                />
+              </Popconfirm>
+            </>
+          )}
         </Space>
       ),
     },
@@ -265,29 +278,31 @@ export default function SubmissionList() {
         <Space wrap>
           <Button
             icon={<ReloadOutlined />}
-            disabled={selectedRowKeys.length === 0}
+            disabled={selectedRowKeys.length === 0 || role === 'TESTER'}
             onClick={() => handleRejudge(selectedRowKeys as number[])}
             loading={rejudgeMutation.isPending}
           >
             Rejudge {selectedRowKeys.length > 0 ? `(${selectedRowKeys.length})` : ''}
           </Button>
 
-          <Popconfirm
-            title={`Delete ${selectedRowKeys.length} submissions?`}
-            description="This will also delete all related execution records. This action cannot be undone."
-            onConfirm={handleDeleteMany}
-            disabled={selectedRowKeys.length === 0}
-            okButtonProps={{ danger: true }}
-          >
-            <Button
-              danger
-              icon={<DeleteOutlined />}
+          {isRoot && (
+            <Popconfirm
+              title={`Delete ${selectedRowKeys.length} submissions?`}
+              description="This will also delete all related execution records. This action cannot be undone."
+              onConfirm={() => handleDeleteMany(selectedRowKeys as number[])}
               disabled={selectedRowKeys.length === 0}
-              loading={deleteManyMutation.isPending}
+              okButtonProps={{ danger: true }}
             >
-              Delete {selectedRowKeys.length > 0 ? `(${selectedRowKeys.length})` : ''}
-            </Button>
-          </Popconfirm>
+              <Button
+                danger
+                icon={<DeleteOutlined />}
+                disabled={selectedRowKeys.length === 0}
+                loading={deleteManyMutation.isPending}
+              >
+                Delete {selectedRowKeys.length > 0 ? `(${selectedRowKeys.length})` : ''}
+              </Button>
+            </Popconfirm>
+          )}
         </Space>
       }
     >

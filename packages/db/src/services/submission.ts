@@ -95,8 +95,10 @@ export async function findSubmissions(
 
   return {
     items: submissions.map((sub) => {
-      const { code: _, ...rest } = sub;
-      return rest;
+      const { code: _, user, ...rest } = sub;
+      // ほかのコンテストのチームは返さない。非公開のコンテストに参加することが分かってしまうため
+      const teams = user.teams.filter((team) => team.contestId === sub.problem.contestId);
+      return { ...rest, user: { ...user, teams } };
     }),
     total,
   };

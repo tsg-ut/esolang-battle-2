@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import { MarkdownRenderer } from '@/components/MarkdownRenderer';
 import { BulkDeleteButton } from '@/components/admin/BulkDeleteButton';
+import { useManagementRole } from '@/components/admin/useManagementRole';
 import { trpc } from '@/utils/trpc';
 import { EyeOutlined, SaveOutlined } from '@ant-design/icons';
 import { DeleteButton, Edit, EditButton, useForm, useSelect, useTable } from '@refinedev/antd';
@@ -44,6 +45,7 @@ export default function ProblemEdit() {
   const searchParams = useSearchParams();
   const { id } = useParsed();
   const problemId = id ? Number(id) : undefined;
+  const { role } = useManagementRole();
 
   // --- 独立した言語管理ステート ---
   const [targetKeys, setTargetKeys] = useState<number[]>([]);
@@ -73,7 +75,6 @@ export default function ProblemEdit() {
     currentValues &&
     (currentValues.title !== problem.title ||
       currentValues.problemStatement !== problem.problemStatement ||
-      Number(currentValues.contestId) !== Number(problem.contestId) ||
       currentValues.checkerType !== problem.checkerType ||
       currentValues.checkerName !== problem.checkerName ||
       normalizeScript(currentValues.checkerScript) !== normalizeScript(problem.checkerScript) ||
@@ -88,7 +89,7 @@ export default function ProblemEdit() {
       normalizeConfig(currentValues.aggregatorConfig) !==
         normalizeConfig(problem.aggregatorConfig));
 
-  const { data: allLanguages } = trpc.adminGetLanguages.useQuery();
+  const { data: allLanguages } = trpc.getLanguages.useQuery();
   const updateLanguagesMutation = trpc.adminUpdateProblemLanguages.useMutation();
 
   // 初期ロード時
@@ -136,7 +137,7 @@ export default function ProblemEdit() {
   // タブに応じてメインの保存ボタンを隠すためのプロパティ
   const adjustedSaveButtonProps = {
     ...saveButtonProps,
-    disabled: saveButtonProps.disabled || !isInfoChanged,
+    disabled: saveButtonProps.disabled || role === 'TESTER' || !isInfoChanged,
     style: { display: activeTab === 'info' || activeTab === 'judge' ? 'inline-flex' : 'none' },
   };
 
@@ -189,7 +190,7 @@ export default function ProblemEdit() {
                 <Input disabled />
               </Form.Item>
               <Form.Item label="Contest" name="contestId" rules={[{ required: true }]}>
-                <Select {...contestSelectProps} />
+                <Select {...contestSelectProps} disabled />
               </Form.Item>
               <Form.Item label="Title" name="title" rules={[{ required: true }]}>
                 <Input />
