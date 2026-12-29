@@ -79,11 +79,11 @@ export async function getStandings(prisma: PrismaClient, contestId: number) {
   const users = await prisma.user.findMany({
     where: {
       OR: [
-        { teams: { some: { contestId } } },
+        { memberships: { some: { contestId } } },
         { id: { in: [...new Set(submissions.map((s) => s.userId))] } },
       ],
     },
-    select: { id: true, name: true, image: true, teams: { where: { contestId } } },
+    select: { id: true, name: true, image: true, memberships: { where: { contestId } } },
     orderBy: { id: 'asc' },
   });
   const problemIds = problems.map((problem) => problem.id);
@@ -93,7 +93,8 @@ export async function getStandings(prisma: PrismaClient, contestId: number) {
     userStandings: rank(
       users.map((user) => {
         const own = submissions.filter((s) => s.userId === user.id);
-        const team = user.teams[0] ?? teams.find((t) => t.id === own.at(-1)?.teamId);
+        const teamId = user.memberships[0]?.teamId ?? own.at(-1)?.teamId;
+        const team = teams.find((t) => t.id === teamId);
         return {
           userId: user.id,
           userName: user.name,

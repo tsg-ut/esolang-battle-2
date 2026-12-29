@@ -2,6 +2,7 @@ import { isUtf8 } from 'node:buffer';
 
 import type { Prisma } from '../../prisma/generated/client/index';
 import type { PrismaClient } from '../client';
+import { toTeams, withTeams } from './user';
 
 export type GetSubmissionsFilter = {
   userId?: string;
@@ -77,11 +78,7 @@ export async function findSubmissions(
       take: filter.limit,
       skip: filter.offset,
       include: {
-        user: {
-          include: {
-            teams: true,
-          },
-        },
+        user: { include: withTeams },
         problem: {
           include: {
             contest: true,
@@ -95,9 +92,12 @@ export async function findSubmissions(
 
   return {
     items: submissions.map((sub) => {
-      const { code: _, user, ...rest } = sub;
+      const { code: _, user: userWithMemberships, ...rest } = sub;
+      const { memberships: __, ...user } = userWithMemberships;
       // ほかのコンテストのチームは返さない。限定公開のコンテストに参加することが分かってしまうため
-      const teams = user.teams.filter((team) => team.contestId === sub.problem.contestId);
+      const teams = toTeams(userWithMemberships).filter(
+        (team) => team.contestId === sub.problem.contestId
+      );
       return { ...rest, user: { ...user, teams } };
     }),
     total,
@@ -114,11 +114,7 @@ export async function findSubmissionDetail(
     where: { AND: [visible, { id }] },
     include: {
       language: true,
-      user: {
-        include: {
-          teams: true,
-        },
-      },
+      user: true,
       problem: {
         include: {
           contest: true,
@@ -169,7 +165,7 @@ export async function createSubmission(
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${data.userId} FOR SHARE`;
     const team = await tx.team.findFirst({
       where: {
-        users: { some: { id: data.userId } },
+        members: { some: { userId: data.userId } },
         contest: { problems: { some: { id: data.problemId } } },
       },
       select: { id: true },

@@ -13,7 +13,7 @@ export function NoTeamNotice({ contestId }: { contestId: number }) {
       type="info"
       showIcon
       message="このコンテストのチームに所属していません"
-      description="提出は判定されますが、盤面と順位表には反映されません。"
+      description="提出は判定されますが、盤面と順位表には反映されません。チームには、開始前に招待リンクから入れます。"
       style={{ marginBottom: 24 }}
     />
   );

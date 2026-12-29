@@ -15,6 +15,7 @@ export default function ContestLayout({ children }: { children: React.ReactNode 
   const contestId = Number(params.id);
 
   const { data: contest, isLoading, error } = trpc.getContest.useQuery({ contestId });
+  const { data: me } = trpc.me.useQuery();
   const { data: problems } = trpc.listProblems.useQuery({ contestId });
 
   if (error) {
@@ -45,6 +46,9 @@ export default function ContestLayout({ children }: { children: React.ReactNode 
     { id: 'standings', label: '順位表', path: `/contest/${contestId}/standings` },
     { id: 'submit', label: '新しい提出', path: `/contest/${contestId}/submit` },
     { id: 'submissions', label: '提出一覧', path: `/contest/${contestId}/submissions` },
+    ...(me?.teams.some((team) => team.contestId === contestId)
+      ? [{ id: 'team', label: 'チーム', path: `/contest/${contestId}/team` }]
+      : []),
     { id: 'code_test', label: 'コードテスト', path: `/contest/${contestId}/code_test` },
   ];
 

@@ -18,7 +18,14 @@ import {
   upsertTeamSchema,
   upsertTestCaseSchema,
 } from '@esolang-battle/common';
-import { Prisma, deleteProblem, deleteTestCase, upsertTestCase } from '@esolang-battle/db';
+import {
+  Prisma,
+  deleteProblem,
+  deleteTestCase,
+  toTeams,
+  upsertTestCase,
+  withTeams,
+} from '@esolang-battle/db';
 
 import { manageableContests, requireContest } from '../authorization/contest';
 import {
@@ -100,10 +107,11 @@ export const adminRouter = router({
 
   // Users
   adminGetUsers: rootProcedure.query(async ({ ctx }) => {
-    return await ctx.prisma.user.findMany({
+    const users = await ctx.prisma.user.findMany({
       orderBy: { id: 'asc' },
-      select: { id: true, name: true, isAdmin: true, teams: true },
+      select: { id: true, name: true, isAdmin: true, ...withTeams },
     });
+    return users.map(({ memberships, ...user }) => ({ ...user, teams: toTeams({ memberships }) }));
   }),
   adminGetUser: rootProcedure.input(z.object({ id: z.string() })).query(async ({ ctx, input }) => {
     const { findUserByIdWithTeams } = await import('@esolang-battle/db');
@@ -271,13 +279,22 @@ export const adminRouter = router({
   ).query(async ({ ctx, input }) => {
     const team = await ctx.prisma.team.findUnique({
       where: { id: input.id },
-      include: { contest: true, users: { select: { id: true, name: true } } },
+      include: {
+        contest: true,
+        members: {
+          select: { user: { select: { id: true, name: true } } },
+          orderBy: { userId: 'asc' },
+        },
+      },
     });
     if (!team) throw new Error('Team not found');
+    const { members, ...rest } = team;
+    const users = members.map((member) => member.user);
     return {
-      ...team,
+      ...rest,
+      users,
       contestName: team.contest.name,
-      userIds: team.users.map((u) => u.id),
+      userIds: users.map((user) => user.id),
     };
   }),
   adminUpsertTeam: contestProcedure('manage', upsertTeamSchema, async (prisma, input) => [

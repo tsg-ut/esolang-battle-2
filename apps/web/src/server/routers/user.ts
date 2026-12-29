@@ -127,17 +127,18 @@ export const userRouter = router({
           name: true,
           image: true,
           createdAt: true,
-          teams: {
-            where: { contest: visibleContests(ctx.user) },
-            include: {
-              contest: true,
-            },
+          memberships: {
+            where: { team: { contest: visibleContests(ctx.user) } },
+            orderBy: { teamId: 'asc' },
+            select: { team: { include: { contest: true } } },
           },
         },
       });
       if (!user) return null;
+      const { memberships, ...profile } = user;
       return {
-        ...user,
+        ...profile,
+        teams: memberships.map(({ team }) => team),
         image: getAvatarUrl(user.id, !!user.image),
       };
     }),

@@ -64,6 +64,40 @@ export function decideContestAbilities({
   };
 }
 
+export interface TeamAbilities {
+  /** メンバーの一覧 */
+  view: boolean;
+  /** 名前と色の変更、除名、Team Admin の任命と解任 */
+  manage: boolean;
+  /** 招待リンクの発行と取り消し */
+  invite: boolean;
+  leave: boolean;
+}
+
+/** 開始後の変更を絞るのは、チームに入って提出を読み、別のチームに移ることを防ぐため */
+export function decideTeamAbilities({
+  contest,
+  isMember,
+  isTeamAdmin,
+  phase,
+}: {
+  /** このチームのコンテストでできること */
+  contest: ContestAbilities;
+  /** このチームのメンバーか */
+  isMember: boolean;
+  isTeamAdmin: boolean;
+  phase: ContestPhase;
+}): TeamAbilities {
+  const isBefore = phase === 'BEFORE';
+  const manage = contest.manage || (isMember && isTeamAdmin && isBefore);
+  return {
+    view: contest.viewManagement || isMember,
+    manage,
+    invite: manage && isBefore,
+    leave: isMember && isBefore,
+  };
+}
+
 export interface ContestSchedule {
   startAt: Date;
   endAt: Date;

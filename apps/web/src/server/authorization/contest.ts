@@ -116,6 +116,6 @@ export async function findManagementRole(
 export function visibleContests(user: Actor): Prisma.ContestWhereInput {
   if (user?.isAdmin) return {};
   if (!user) return { isPublic: true };
-  const isMember = { teams: { some: { users: { some: { id: user.id } } } } };
+  const isMember = { teams: { some: { members: { some: { userId: user.id } } } } };
   return { OR: [{ isPublic: true }, isMember, staffOf(user)] };
 }

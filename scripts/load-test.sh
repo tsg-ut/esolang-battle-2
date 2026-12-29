@@ -60,7 +60,7 @@ INSERT INTO "ApiToken" (id, token, "userId") SELECT id, id, id FROM "User" WHERE
 INSERT INTO "Language" (id, name, description, "dockerImageId") VALUES (1, 'python', '', 'esolang/python3'), (2, 'cpp', '', 'esolang/cpp-gcc');
 INSERT INTO "Contest" (id, name, "startAt", "endAt") VALUES (1, 'load', (now() AT TIME ZONE 'utc') - interval '1 minute', (now() AT TIME ZONE 'utc') + interval '1 day');
 INSERT INTO "Team" (id, name, color, "contestId") VALUES (1, 'red', '#ff0000', 1), (2, 'blue', '#0000ff', 1);
-INSERT INTO "_TeamToUser" SELECT 1 + n % 2, 'load-' || n FROM generate_series(1, $users) n;
+INSERT INTO "TeamMember" ("teamId", "contestId", "userId") SELECT 1 + n % 2, 1, 'load-' || n FROM generate_series(1, $users) n;
 INSERT INTO "Problem" (id, title, "problemStatement", "contestId", "checkerName") VALUES (1, 'echo', 'echo', 1, 'TRIM');
 INSERT INTO "TestCase" (input, output, "isSample", "problemId") SELECT n::text::bytea, n::text::bytea, n = 1, 1 FROM generate_series(1, 6) n;
 INSERT INTO "Board" ("contestId", type, config, state) VALUES (1, 'GRID',

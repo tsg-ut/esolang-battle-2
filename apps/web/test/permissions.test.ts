@@ -54,6 +54,7 @@ const REQUIRED_LEVEL = {
     'getBoard',
     'getContest',
     'getContests',
+    'getInvitation',
     'getLanguage',
     'getLanguages',
     'getManagementRole',
@@ -198,6 +199,18 @@ const CONTEST_MANAGEMENT: Record<string, [Level, (fixture: Fixture) => unknown]>
   adminDeleteContest: ['root', ({ contest }) => ({ id: contest.id })],
 };
 
+/** チームごとの API。team.test.ts で確かめる */
+const TEAM_APIS = [
+  'acceptInvitation',
+  'createTeamInvitation',
+  'getTeam',
+  'leaveTeam',
+  'removeTeamMember',
+  'revokeTeamInvitation',
+  'setTeamAdmin',
+  'updateTeam',
+];
+
 /** 2 つのコンテストの権限が必要な API。copy.test.ts で確かめる */
 const COPY_APIS = ['adminCopyProblems', 'adminCopyTeams'];
 
@@ -219,7 +232,7 @@ test('すべての API に、決めたとおりの権限が必要', async () => 
   }
   expect(actual).toEqual({
     public: REQUIRED_LEVEL.public,
-    login: [...REQUIRED_LEVEL.login, ...contestApis, ...COPY_APIS].sort(),
+    login: [...REQUIRED_LEVEL.login, ...contestApis, ...TEAM_APIS, ...COPY_APIS].sort(),
     root: [...REQUIRED_LEVEL.root, ...managedLists].sort(),
   });
 });
@@ -274,7 +287,7 @@ const readEverything = async () =>
   JSON.stringify([
     await prisma.contest.findMany({ orderBy: { id: 'asc' } }),
     await prisma.contestStaff.findMany({ orderBy: { userId: 'asc' } }),
-    await prisma.team.findMany({ orderBy: { id: 'asc' }, include: { users: true } }),
+    await prisma.team.findMany({ orderBy: { id: 'asc' }, include: { members: true } }),
     await prisma.problem.findMany({
       orderBy: { id: 'asc' },
       include: { testCases: true, acceptedLanguages: true },

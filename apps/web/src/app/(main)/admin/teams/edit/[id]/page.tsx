@@ -2,10 +2,11 @@
 
 import { UserSelect } from '@/components/admin/UserSelect';
 import { useManagementRole } from '@/components/admin/useManagementRole';
+import { TeamPanel } from '@/components/team/TeamPanel';
 import { trpc } from '@/utils/trpc';
 import { Edit, useForm, useSelect } from '@refinedev/antd';
 import { useParsed } from '@refinedev/core';
-import { ColorPicker, Form, Input, Select } from 'antd';
+import { ColorPicker, Divider, Form, Input, Select } from 'antd';
 
 export default function TeamEdit() {
   const { id } = useParsed();
@@ -23,6 +24,12 @@ export default function TeamEdit() {
     { id: teamId ?? 0 },
     { enabled: !!teamId }
   );
+
+  const refreshTeam = async () => {
+    const { data } = await refetchTeam();
+    // 外した人が、フォームを保存したときに戻らないようにする
+    if (data) form.setFieldsValue({ userIds: data.userIds });
+  };
 
   const currentValues = Form.useWatch([], form) as any;
   const initialData = team;
@@ -82,6 +89,18 @@ export default function TeamEdit() {
           />
         </Form.Item>
       </Form>
+      {teamId && (
+        <>
+          <Divider />
+          <TeamPanel
+            // 上のフォームでメンバーを変えたときに、読み直す
+            key={JSON.stringify(team?.userIds)}
+            teamId={teamId}
+            showProfile={false}
+            onChanged={refreshTeam}
+          />
+        </>
+      )}
     </Edit>
   );
 }
