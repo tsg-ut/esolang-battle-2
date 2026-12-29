@@ -13,11 +13,13 @@ export function visibleSubmissions(
   { contest, abilities, teamId }: ContestAccess
 ): Prisma.SubmissionWhereInput {
   const inContest = { problem: { contestId: contest.id } };
-  if (abilities.viewAllSubmissions) return inContest;
+  if (abilities.viewManagement) return inContest;
 
-  const own: Prisma.SubmissionWhereInput[] = [{ userId: user.id }];
-  if (teamId !== undefined) own.push({ teamId });
-  return { ...inContest, OR: own };
+  const visible: Prisma.SubmissionWhereInput[] = [{ userId: user.id }];
+  // 開始前の提出はスタッフのテストで、模範解答を含むことがあるため、終了後も見せない
+  if (abilities.viewAllSubmissions) visible.push({ submittedAt: { gte: contest.startAt } });
+  if (teamId !== undefined) visible.push({ teamId });
+  return { ...inContest, OR: visible };
 }
 
 /** コンテストを指定しない一覧で見られる提出の条件 */

@@ -1,6 +1,6 @@
 import { TRPCError } from '@trpc/server';
 
-import type { Prisma, PrismaClient } from '@esolang-battle/db';
+import type { Prisma, TransactionClient } from '@esolang-battle/db';
 
 import { type ContestAbilities, decideContestAbilities, getContestPhase } from './policy';
 
@@ -25,29 +25,36 @@ export interface ContestAccess {
  * (外部クライアントは 404 を「まだ見られない」として扱える)
  */
 export async function requireContest(
-  prisma: PrismaClient,
+  prisma: TransactionClient,
   user: Actor,
   contestId: number,
   ability: keyof ContestAbilities
 ): Promise<ContestAccess> {
   const contest = await prisma.contest.findUnique({
     where: { id: contestId },
-    select: { id: true, startAt: true, endAt: true, isPublic: true },
+    select: {
+      id: true,
+      startAt: true,
+      endAt: true,
+      isPublic: true,
+      staff: { where: { userId: user?.id ?? '', revokedAt: null }, select: { role: true } },
+    },
   });
   const notFound = new TRPCError({ code: 'NOT_FOUND', message: 'Contest not found' });
   if (!contest) throw notFound;
 
   const phase = getContestPhase(contest);
   const abilities = decideContestAbilities({
-    role: user?.isAdmin ? 'ROOT' : null,
+    role: user?.isAdmin ? 'ROOT' : (contest.staff[0]?.role ?? null),
     visibility: contest.isPublic ? 'PUBLIC' : 'PRIVATE',
     phase,
   });
   if (!abilities.viewOverview) throw notFound;
   if (!abilities[ability]) {
-    throw abilities.viewContent || ability === 'viewManagement' || ability === 'manage'
-      ? new TRPCError({ code: 'FORBIDDEN' })
-      : new TRPCError({ code: 'NOT_FOUND', message: CONTEST_NOT_STARTED_MESSAGE });
+    const isWaitingForStart = ability === 'viewContent' || ability === 'submit';
+    throw isWaitingForStart && phase === 'BEFORE'
+      ? new TRPCError({ code: 'NOT_FOUND', message: CONTEST_NOT_STARTED_MESSAGE })
+      : new TRPCError({ code: 'FORBIDDEN' });
   }
   return {
     contest,
@@ -58,23 +65,34 @@ export async function requireContest(
 
 /** 対象が属するすべてのコンテストで ability が許されていることを確かめる。1 つでも許されなければ拒む */
 export async function requireContests(
-  prisma: PrismaClient,
+  prisma: TransactionClient,
   user: Actor,
   contestIds: number[],
   ability: keyof ContestAbilities
 ) {
   if (contestIds.length === 0) throw new TRPCError({ code: 'NOT_FOUND' });
-  for (const contestId of new Set(contestIds)) {
+  for (const contestId of contestIds) {
     await requireContest(prisma, user, contestId, ability);
   }
 }
 
-/** 管理画面で見られるコンテストの条件。viewManagement を許すコンテストと同じにする。なければ null */
-export function managedContests(user: Actor): Prisma.ContestWhereInput | null {
-  return user?.isAdmin ? {} : null;
+const staffOf = (user: NonNullable<Actor>): Prisma.ContestWhereInput => ({
+  staff: { some: { userId: user.id, revokedAt: null } },
+});
+
+/** 管理画面で見られるコンテストの条件。viewManagement を許すコンテストと同じにする */
+export function viewableManagementContests(user: NonNullable<Actor>): Prisma.ContestWhereInput {
+  return user.isAdmin ? {} : staffOf(user);
+}
+
+/** 管理できるコンテストの条件。manage を許すコンテストと同じにする */
+export function manageableContests(user: NonNullable<Actor>): Prisma.ContestWhereInput {
+  if (user.isAdmin) return {};
+  return { staff: { some: { userId: user.id, revokedAt: null, role: 'ADMIN' } } };
 }
 
 /** 一覧に出すコンテストの条件。viewOverview を許すコンテストと同じにする */
 export function visibleContests(user: Actor): Prisma.ContestWhereInput {
-  return user?.isAdmin ? {} : { isPublic: true };
+  if (user?.isAdmin) return {};
+  return user ? { OR: [{ isPublic: true }, staffOf(user)] } : { isPublic: true };
 }

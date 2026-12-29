@@ -35,6 +35,12 @@ function createPrismaClient() {
 
 export type PrismaClient = ReturnType<typeof createPrismaClient>;
 
+/** トランザクションの中のクライアント。PrismaClient もそのまま渡せる */
+export type TransactionClient = Omit<
+  PrismaClient,
+  '$connect' | '$disconnect' | '$on' | '$transaction' | '$extends'
+>;
+
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };

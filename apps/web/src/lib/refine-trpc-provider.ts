@@ -178,7 +178,7 @@ export const trpcDataProvider = (): DataProvider => ({
         }
         break;
       case 'contests':
-        data = await client.adminUpsertContest.mutate({ id: null, ...v } as any);
+        data = await client.adminCreateContest.mutate(v);
         break;
       case 'teams':
         data = await client.adminUpsertTeam.mutate({ id: null, ...v } as any);
@@ -230,7 +230,7 @@ export const trpcDataProvider = (): DataProvider => ({
         }
         break;
       case 'contests':
-        data = await client.adminUpsertContest.mutate({ id: Number(id), ...v } as any);
+        data = await client.adminUpdateContest.mutate({ ...v, id: Number(id) });
         break;
       case 'teams':
         data = await client.adminUpsertTeam.mutate({ id: Number(id), ...v } as any);

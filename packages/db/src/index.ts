@@ -1,5 +1,5 @@
 export { Prisma } from '../prisma/generated/client/index';
-export { prisma, type PrismaClient } from './client';
+export { prisma, type PrismaClient, type TransactionClient } from './client';
 
 export * from './auth';
 export * from './services/contest';
