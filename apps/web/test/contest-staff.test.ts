@@ -206,12 +206,12 @@ test('提出があるチームは削除できず、理由を返す', async () =>
 test('開催中の短縮と、公開をやめることは、Root だけができる', async () => {
   const { contest, root, admin } = await createScene();
   const { id, name, startAt, endAt, scoreOrder } = contest;
-  const settings = { id, name, startAt, endAt, visibility: 'PUBLIC' as const, scoreOrder };
+  const settings = { id, name, startAt, endAt, isPublic: true, scoreOrder };
   const shorter = { ...settings, endAt: new Date(endAt.getTime() - 60_000) };
   const forbidden = { code: 'FORBIDDEN' };
   await expect(callerFor(admin).adminUpdateContest(shorter)).rejects.toMatchObject(forbidden);
   await expect(
-    callerFor(admin).adminUpdateContest({ ...settings, visibility: 'LIMITED' })
+    callerFor(admin).adminUpdateContest({ ...settings, isPublic: false })
   ).rejects.toMatchObject(forbidden);
   expect(await prisma.contest.findUnique({ where: { id } })).toEqual(contest);
 
@@ -295,7 +295,7 @@ test('Tester は開始前に提出でき、その提出は終了後も参加者�
   await callerFor(admin).adminRevokeContestStaff({ contestId, userId: tester.id });
   expect(await visibleTo(tester)).toEqual([[id], 'answer']);
 
-  // 外した人には、非公開にすると、自分の提出も見せない
+  // 外した人には、限定公開にすると、自分の提出も見せない
   expect((await callerFor(tester).getSubmissions({})).total).toBe(1);
   await prisma.contest.update({ where: { id: contestId }, data: { isPublic: false } });
   expect((await callerFor(tester).getSubmissions({})).total).toBe(0);
@@ -343,22 +343,16 @@ test('提出の一覧に、ほかのコンテストのチームを含めない',
   expect(items[0].user.teams.map((team) => team.id)).toEqual([red.team.id]);
 });
 
-test('公開状態を、限定公開と準備中を含めて変えられる', async () => {
+test('公開と限定公開を切り替えられ、限定公開は開始前からメンバーに見える', async () => {
   const { contest, admin, red } = await createScene({ period: 'before', isPublic: false });
   const { id, name, startAt, endAt, scoreOrder } = contest;
   const guest = await createUser('guest');
   const seenBy = async (user: typeof guest) =>
-    (await callerFor(user).getContests()).map((row) => row.visibility);
-  const visible = {
-    LIMITED: { member: ['LIMITED'], guest: [] },
-    PUBLIC: { member: ['PUBLIC'], guest: ['PUBLIC'] },
-    PRIVATE: { member: [], guest: [] },
-  } as const;
-  for (const visibility of ['LIMITED', 'PUBLIC', 'LIMITED', 'PRIVATE'] as const) {
-    await callerFor(admin).adminUpdateContest({ id, name, startAt, endAt, visibility, scoreOrder });
-    expect((await callerFor(admin).adminGetContest({ id })).visibility).toBe(visibility);
-    expect({ member: await seenBy(red.user), guest: await seenBy(guest) }).toEqual(
-      visible[visibility]
-    );
+    (await callerFor(user).getContests()).map((row) => row.isPublic);
+  expect([await seenBy(red.user), await seenBy(guest)]).toEqual([[false], []]);
+  for (const isPublic of [true, false]) {
+    await callerFor(admin).adminUpdateContest({ id, name, startAt, endAt, isPublic, scoreOrder });
+    expect(await seenBy(red.user)).toEqual([isPublic]);
+    expect(await seenBy(guest)).toEqual(isPublic ? [true] : []);
   }
 });

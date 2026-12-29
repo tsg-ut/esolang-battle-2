@@ -27,11 +27,7 @@ import {
   saveTeam,
   setUserTeams,
 } from '../authorization/membership';
-import {
-  findRestrictedScheduleChange,
-  getContestVisibility,
-  toVisibilityColumns,
-} from '../authorization/policy';
+import { findRestrictedScheduleChange } from '../authorization/policy';
 import {
   boardContests,
   problemContests,
@@ -43,11 +39,6 @@ import { getBoardReferences } from '../function/boardConfig';
 import { copyProblems } from '../function/copyProblems';
 import { submissionQueue } from '../queue';
 import { contestProcedure, managedListProcedure, rootProcedure, router } from '../trpc';
-
-const toContestColumns = ({ visibility, ...data }: z.infer<typeof contestSettingsSchema>) => ({
-  ...data,
-  ...toVisibilityColumns(visibility),
-});
 
 /** 複製元の問題かチームの ID と、複製先のコンテストの ID。元と先の両方で管理する権限が必要 */
 const copySchema = z.object({
@@ -206,7 +197,6 @@ export const adminRouter = router({
     const manageableIds = new Set(manageable.map(({ id }) => id));
     return contests.map((contest) => ({
       ...contest,
-      visibility: getContestVisibility(contest),
       canManage: manageableIds.has(contest.id),
     }));
   }),
@@ -217,13 +207,11 @@ export const adminRouter = router({
   ).query(async ({ ctx, input }) => {
     const { abilities } = await requireContest(ctx.prisma, ctx.user, input.id, 'viewManagement');
     const contest = await ctx.prisma.contest.findUniqueOrThrow({ where: { id: input.id } });
-    return { ...contest, visibility: getContestVisibility(contest), abilities };
+    return { ...contest, abilities };
   }),
   adminCreateContest: rootProcedure
     .input(contestSettingsSchema)
-    .mutation(
-      async ({ ctx, input }) => await ctx.prisma.contest.create({ data: toContestColumns(input) })
-    ),
+    .mutation(async ({ ctx, input }) => await ctx.prisma.contest.create({ data: input })),
   adminUpdateContest: contestProcedure(
     'manage',
     contestSettingsSchema.extend({ id: z.number() }),
@@ -236,10 +224,7 @@ export const adminRouter = router({
       const { abilities } = await requireContest(tx, ctx.user, id, 'manage');
       if (!abilities.administer) {
         const before = await tx.contest.findUniqueOrThrow({ where: { id } });
-        const reason = findRestrictedScheduleChange(
-          { ...before, visibility: getContestVisibility(before) },
-          data
-        );
+        const reason = findRestrictedScheduleChange(before, data);
         if (reason) {
           throw new TRPCError({
             code: 'FORBIDDEN',
@@ -247,7 +232,7 @@ export const adminRouter = router({
           });
         }
       }
-      return await tx.contest.update({ where: { id }, data: toContestColumns(data) });
+      return await tx.contest.update({ where: { id }, data });
     });
   }),
   adminDeleteContest: contestProcedure(

@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import { BulkDeleteButton } from '@/components/admin/BulkDeleteButton';
 import { ContestStaffTab } from '@/components/admin/ContestStaffTab';
-import { ContestVisibilitySelect } from '@/components/admin/ContestVisibilitySelect';
+import { ContestVisibilityRadio } from '@/components/admin/ContestVisibilityRadio';
 import { CopyToContestButton } from '@/components/admin/CopyToContestButton';
 import { useConfirmExposure } from '@/components/admin/useConfirmExposure';
 import { trpc } from '@/utils/trpc';
@@ -59,7 +59,7 @@ export default function ContestEdit() {
     (currentValues.name !== initialContest.name ||
       dayjs(currentValues.startAt).toISOString() !== dayjs(initialContest.startAt).toISOString() ||
       dayjs(currentValues.endAt).toISOString() !== dayjs(initialContest.endAt).toISOString() ||
-      currentValues.visibility !== initialContest.visibility ||
+      currentValues.isPublic !== initialContest.isPublic ||
       currentValues.scoreOrder !== initialContest.scoreOrder);
 
   const router = useRouter();
@@ -174,8 +174,8 @@ export default function ContestEdit() {
                     ]}
                   />
                 </Form.Item>
-                <Form.Item label="Visibility" name="visibility" rules={[{ required: true }]}>
-                  <ContestVisibilitySelect />
+                <Form.Item label="Visibility" name="isPublic">
+                  <ContestVisibilityRadio />
                 </Form.Item>
               </div>
             </Form>

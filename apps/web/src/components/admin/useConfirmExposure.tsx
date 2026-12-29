@@ -5,13 +5,13 @@ interface ContestFormValues {
   // 日時の入力欄は dayjs、変えていない値は文字列か Date になる
   startAt: { toString(): string };
   endAt: { toString(): string };
-  visibility: ContestSchedule['visibility'];
+  isPublic: boolean;
 }
 
-const toSchedule = ({ startAt, endAt, visibility }: ContestFormValues): ContestSchedule => ({
+const toSchedule = ({ startAt, endAt, isPublic }: ContestFormValues): ContestSchedule => ({
   startAt: new Date(startAt.valueOf() as string | number),
   endAt: new Date(endAt.valueOf() as string | number),
-  visibility,
+  isPublic,
 });
 
 /** 保存するとすぐに問題や提出が見えるようになるときに、何が誰に見えるかを示して確認する */

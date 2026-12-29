@@ -47,12 +47,17 @@ test('1 人が同時に提出できるのは 1 件まで', async () => {
   await callerFor(blue.user).submitCode(input);
 });
 
-test.each([{ period: 'before' as const }, { isPublic: false }])(
-  '開始前と非公開のコンテストには、管理者だけが提出できる: %o',
-  async (options) => {
+test.each([
+  { options: { period: 'before' as const }, viewer: 'red' as const },
+  { options: { period: 'before' as const, isPublic: false }, viewer: 'red' as const },
+  { options: { isPublic: false }, viewer: 'guest' as const },
+])(
+  '開始前のコンテストと、メンバーでない限定公開のコンテストには、管理者だけが提出できる: %o',
+  async ({ options, viewer }) => {
     const { python, problem, red } = await createContestFixture(options);
+    const user = viewer === 'red' ? red.user : await createUser('guest');
     const input = { code: '1', languageId: python.id, problemId: problem.id };
-    await expect(callerFor(red.user).submitCode(input)).rejects.toMatchObject({
+    await expect(callerFor(user).submitCode(input)).rejects.toMatchObject({
       code: 'NOT_FOUND',
     });
     expect(await prisma.submission.count()).toBe(0);
