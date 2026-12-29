@@ -165,7 +165,7 @@ test('Contest Admin は、複数のコンテストのものを 1 回で操作で
   await callerFor(root).adminDeleteTeams({ ids });
 });
 
-test('1 人は同じコンテストの 1 つのチームにだけ入れ、同じ色のチームは作れない', async () => {
+test('1 人は同じコンテストの 1 つのチームにだけ入れる', async () => {
   const { contestId, root, admin, red, blue } = await createScene();
   const caller = callerFor(admin);
   const refused = { code: 'BAD_REQUEST' };
@@ -186,10 +186,8 @@ test('1 人は同じコンテストの 1 つのチームにだけ入れ、同じ
   // 移動は 1 回でできる
   await callerFor(root).adminUpdateUserTeam({ userId: red.user.id, teamIds: [blue.team.id] });
 
-  await expect(
-    caller.adminUpsertTeam({ id: null, contestId, color: '#FF0000' })
-  ).rejects.toMatchObject(refused);
-  await caller.adminUpsertTeam({ id: null, contestId, color: '#00ff00' });
+  // 色は、ほかのチームと同じでもよい
+  await caller.adminUpsertTeam({ id: null, contestId, color: red.team.color });
 });
 
 test('提出があるチームは削除できず、理由を返す', async () => {
