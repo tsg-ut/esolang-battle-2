@@ -53,30 +53,6 @@ async function assertCanJoin(...args: Parameters<typeof findJoinObstacle>) {
   if (obstacle) throw refuse(obstacle);
 }
 
-/** 同じ色のチームが同時に作られないように、チームを作るか色を変える前にロックする */
-async function lockContestTeams(tx: TransactionClient, contestId: number) {
-  await tx.$queryRaw`SELECT id FROM "Contest" WHERE id = ${contestId} FOR NO KEY UPDATE`;
-}
-
-async function assertColorIsFree(
-  tx: TransactionClient,
-  contestId: number,
-  color: string,
-  exceptTeamId?: number
-) {
-  const same = await tx.team.findFirst({
-    where: {
-      contestId,
-      id: { not: exceptTeamId },
-      color: { equals: color, mode: 'insensitive' },
-    },
-    select: { id: true },
-  });
-  if (same) {
-    throw refuse(`同じ色 (${color}) のチームがあります。盤面で見分けられる色にしてください`);
-  }
-}
-
 interface TeamInput {
   name?: string;
   color: string;
@@ -88,24 +64,16 @@ interface TeamInput {
 export async function saveTeam(prisma: PrismaClient, id: number | null, input: TeamInput) {
   const { userIds, contestId, ...data } = input;
   return await prisma.$transaction(async (tx) => {
-    await lockContestTeams(tx, contestId);
-    const before = id
-      ? await tx.team.findUniqueOrThrow({
-          where: { id },
-          select: { color: true, users: { select: { id: true } } },
-        })
-      : null;
-
-    if (data.color.toLowerCase() !== before?.color.toLowerCase()) {
-      await assertColorIsFree(tx, contestId, data.color, id ?? undefined);
-    }
-
     const team = id
       ? await tx.team.update({ where: { id }, data })
       : await tx.team.create({ data: { ...data, contestId } });
     if (!userIds) return team;
 
-    const current = new Set(before?.users.map((user) => user.id));
+    const { users } = await tx.team.findUniqueOrThrow({
+      where: { id: team.id },
+      select: { users: { select: { id: true } } },
+    });
+    const current = new Set(users.map((user) => user.id));
     const added = userIds.filter((userId) => !current.has(userId));
     const removed = [...current].filter((userId) => !userIds.includes(userId));
     await lockUsers(tx, [...added, ...removed]);
@@ -128,7 +96,6 @@ export async function saveTeam(prisma: PrismaClient, id: number | null, input: T
  */
 export async function copyTeams(prisma: PrismaClient, ids: number[], contestId: number) {
   return await prisma.$transaction(async (tx) => {
-    await lockContestTeams(tx, contestId);
     const sources = await tx.team.findMany({
       where: { id: { in: ids } },
       select: { name: true, color: true, users: { select: { id: true }, orderBy: { id: 'asc' } } },
@@ -142,7 +109,6 @@ export async function copyTeams(prisma: PrismaClient, ids: number[], contestId: 
 
     const skipped: string[] = [];
     for (const { name, color, users } of sources) {
-      await assertColorIsFree(tx, contestId, color);
       const team = await tx.team.create({ data: { name, color, contestId } });
       for (const { id } of users) {
         const obstacle = await findJoinObstacle(tx, id, team);

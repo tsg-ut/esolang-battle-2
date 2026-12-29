@@ -159,10 +159,12 @@ test('チームをメンバーと一緒に複製し、先でチームに入れ�
   expect(await teamsOf(target.id)).toEqual(copied);
   expect(await teamsOf(contest.id)).toEqual(before);
 
-  // 同じ色のチームがあれば、ほかのチームも複製しない
-  await prisma.team.deleteMany({ where: { contestId: target.id, name: red.team.name } });
-  await expect(admin.adminCopyTeams(input)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-  expect(await teamsOf(target.id)).toEqual([copied[1]]);
+  // もう一度複製すると、メンバーはすでに先のチームにいるため、空のチームになる
+  expect((await admin.adminCopyTeams(input)).skipped).toHaveLength(4);
+  expect(await teamsOf(target.id)).toEqual([
+    ...copied,
+    ...copied.map((team) => ({ ...team, users: [] })),
+  ]);
 });
 
 test('複製先に選べるコンテストが分かる', async () => {
