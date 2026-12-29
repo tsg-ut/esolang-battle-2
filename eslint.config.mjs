@@ -86,6 +86,25 @@ export default tseslint.config(
     },
   },
 
+  // 権限は server/authorization で決める。ほかの場所で決めると、ロールを増やしたときに漏れる
+  {
+    files: ['apps/web/src/server/**/*.ts'],
+    ignores: [
+      'apps/web/src/server/authorization/**',
+      'apps/web/src/server/trpc.ts', // 利用者を読み込む
+      'apps/web/src/server/routers/admin.ts', // 利用者の isAdmin を編集する
+    ],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "MemberExpression[property.name='isAdmin']",
+          message: '権限の判定には server/authorization を使う',
+        },
+      ],
+    },
+  },
+
   // Config for scripts run by Node.js
   {
     files: ['scripts/**/*.mjs'],

@@ -29,7 +29,7 @@ pnpm test:integration apps/worker/test -t '再判定'   # 一部だけ実行す�
 ## コードの決まり
 
 - 画面用の API は `apps/web/src/server/routers`。入力は zod で検証し、共通のスキーマは `packages/common` に置く
-- 権限の確認は、画面ではなくサーバーで行う。コンテストの中身を返す処理では `ensureContestAccess` を呼ぶ。tRPC を通さずに DB を読むページも同じ
+- 権限の確認は、画面ではなくサーバーで行う。判定は `apps/web/src/server/authorization` だけで決め、ほかの場所では `requireContest` と `visibleSubmissions` を使う。tRPC を通さずに DB を読むページも同じ
 - API の応答に、パスワード、トークン、他人のメールアドレスを含めない。開催中は、他チームの提出と、サンプル以外のテストケースの中身も返さない
 - 管理者用の変更は `adminProcedure` を使う。操作が `AdminLog` に記録される
 - worker の `lib` は役割ごとに分かれている (`execution`、`images`、`judge`、`monitoring`)。実行先に関わる変更は、`docker.ts` と `modal.ts` の両方で動くようにする
