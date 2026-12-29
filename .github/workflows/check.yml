@@ -2,7 +2,7 @@ name: Check
 
 on:
   push:
-    branches: [main, reliability, authorization]
+    branches: [main]
   pull_request:
 
 permissions:
