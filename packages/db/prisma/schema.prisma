@@ -124,6 +124,8 @@ model Contest {
   startAt    DateTime
   endAt      DateTime
   isPublic   Boolean   @default(true)
+  /// When not public, team members can also see the contest. Without it, only the staff can
+  isLimited  Boolean   @default(false)
   scoreOrder SortOrder @default(DESC)
 
   problems Problem[]

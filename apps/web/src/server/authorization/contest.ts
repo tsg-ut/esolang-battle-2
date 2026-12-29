@@ -7,6 +7,7 @@ import {
   type ContestRole,
   decideContestAbilities,
   getContestPhase,
+  getContestVisibility,
 } from './policy';
 
 /** リクエストごとに DB から読んだ利用者 (server/trpc.ts と lib/auth.ts)。未ログインなら undefined */
@@ -42,16 +43,19 @@ export async function requireContest(
       startAt: true,
       endAt: true,
       isPublic: true,
+      isLimited: true,
       staff: { where: { userId: user?.id ?? '', revokedAt: null }, select: { role: true } },
     },
   });
   const notFound = new TRPCError({ code: 'NOT_FOUND', message: 'Contest not found' });
   if (!contest) throw notFound;
 
+  const teamId = user?.teams.find((team) => team.contestId === contestId)?.id;
   const phase = getContestPhase(contest);
   const abilities = decideContestAbilities({
     role: user?.isAdmin ? 'ROOT' : (contest.staff[0]?.role ?? null),
-    visibility: contest.isPublic ? 'PUBLIC' : 'PRIVATE',
+    isMember: teamId !== undefined,
+    visibility: getContestVisibility(contest),
     phase,
   });
   if (!abilities.viewOverview) throw notFound;
@@ -64,7 +68,7 @@ export async function requireContest(
   return {
     contest,
     abilities,
-    teamId: user?.teams.find((team) => team.contestId === contestId)?.id,
+    teamId,
   };
 }
 
@@ -113,5 +117,7 @@ export async function findManagementRole(
 /** 一覧に出すコンテストの条件。viewOverview を許すコンテストと同じにする */
 export function visibleContests(user: Actor): Prisma.ContestWhereInput {
   if (user?.isAdmin) return {};
-  return user ? { OR: [{ isPublic: true }, staffOf(user)] } : { isPublic: true };
+  if (!user) return { isPublic: true };
+  const isMember = { teams: { some: { users: { some: { id: user.id } } } } };
+  return { OR: [{ isPublic: true }, { isLimited: true, ...isMember }, staffOf(user)] };
 }

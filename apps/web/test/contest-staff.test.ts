@@ -207,13 +207,13 @@ test('提出があるチームは削除できず、理由を返す', async () =>
 
 test('開催中の短縮と、公開をやめることは、Root だけができる', async () => {
   const { contest, root, admin } = await createScene();
-  const { id, name, startAt, endAt, isPublic, scoreOrder } = contest;
-  const settings = { id, name, startAt, endAt, isPublic, scoreOrder };
+  const { id, name, startAt, endAt, scoreOrder } = contest;
+  const settings = { id, name, startAt, endAt, visibility: 'PUBLIC' as const, scoreOrder };
   const shorter = { ...settings, endAt: new Date(endAt.getTime() - 60_000) };
   const forbidden = { code: 'FORBIDDEN' };
   await expect(callerFor(admin).adminUpdateContest(shorter)).rejects.toMatchObject(forbidden);
   await expect(
-    callerFor(admin).adminUpdateContest({ ...settings, isPublic: false })
+    callerFor(admin).adminUpdateContest({ ...settings, visibility: 'LIMITED' })
   ).rejects.toMatchObject(forbidden);
   expect(await prisma.contest.findUnique({ where: { id } })).toEqual(contest);
 
@@ -343,4 +343,24 @@ test('提出の一覧に、ほかのコンテストのチームを含めない',
   });
   const { items } = await callerFor(root).getSubmissions({ contestId });
   expect(items[0].user.teams.map((team) => team.id)).toEqual([red.team.id]);
+});
+
+test('公開状態を、限定公開と準備中を含めて変えられる', async () => {
+  const { contest, admin, red } = await createScene({ period: 'before', isPublic: false });
+  const { id, name, startAt, endAt, scoreOrder } = contest;
+  const guest = await createUser('guest');
+  const seenBy = async (user: typeof guest) =>
+    (await callerFor(user).getContests()).map((row) => row.visibility);
+  const visible = {
+    LIMITED: { member: ['LIMITED'], guest: [] },
+    PUBLIC: { member: ['PUBLIC'], guest: ['PUBLIC'] },
+    PRIVATE: { member: [], guest: [] },
+  } as const;
+  for (const visibility of ['LIMITED', 'PUBLIC', 'LIMITED', 'PRIVATE'] as const) {
+    await callerFor(admin).adminUpdateContest({ id, name, startAt, endAt, visibility, scoreOrder });
+    expect((await callerFor(admin).adminGetContest({ id })).visibility).toBe(visibility);
+    expect({ member: await seenBy(red.user), guest: await seenBy(guest) }).toEqual(
+      visible[visibility]
+    );
+  }
 });

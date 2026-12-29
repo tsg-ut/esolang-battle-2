@@ -99,12 +99,16 @@ export function parseAvatarDataUrl(value: string): { contentType: string; base64
   return contentType ? { contentType, base64: match[2] } : null;
 }
 
+export const contestVisibilitySchema = z.enum(['PRIVATE', 'LIMITED', 'PUBLIC']);
+
 export const contestSummarySchema = z.object({
   id: z.number(),
   name: z.string(),
   startAt: z.string(),
   endAt: z.string(),
   isPublic: z.boolean(),
+  /** PRIVATE: 準備中、LIMITED: 限定公開 (チームのメンバーだけ)、PUBLIC: 公開 */
+  visibility: contestVisibilitySchema,
 });
 
 export const submissionSummarySchema = z.object({
@@ -199,7 +203,7 @@ export const contestSettingsSchema = z.object({
   name: z.string().min(1),
   startAt: z.coerce.date(),
   endAt: z.coerce.date(),
-  isPublic: z.boolean(),
+  visibility: contestVisibilitySchema,
   scoreOrder: z.enum(['ASC', 'DESC']),
 });
 
