@@ -72,7 +72,9 @@ CI でも同じものを実行します。
 
 ### 変更を送る
 
-- `reliability` ブランチに向けて、小さな PR を出します。まとまったら、運営が `main` に取り込みます
+- 単独で終わる変更は、`main` に PR を出します
+- 続けて何度も変更する作業は、`reliability` (安定性と保守) や `authorization` (権限) のような作業ごとのブランチに小さな PR をまとめ、区切りで `main` に PR を出します
+- `main` へのマージは運営が行います
 - `main` に入ると、CI が本番用のイメージを公開します
 - DB を変更するときは、[前の版のコードでも動く変更](docs/operations/deploy.md#db-を変更する-pr-を作るとき)にします
 - 要件に関わる変更は、[非機能要件](docs/non-functional-requirements.md)を先に確かめます

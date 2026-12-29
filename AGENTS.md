@@ -57,5 +57,6 @@ pnpm test:integration apps/worker/test -t '再判定'   # 一部だけ実行す�
 
 ## PR
 
-- `reliability` に向けて、小さく分けて出す
+- 小さく分けて出す。単独で終わる変更は `main` に向ける
+- 続けて何度も変更する作業は、作業ごとのブランチ (`reliability`、`authorization` など) に向けて出し、区切りで `main` への PR を 1 つ出す。別の作業の変更を混ぜない
 - 本文は日本語で、利用者から見える変化、確認したこと、確認できていないことを書く
